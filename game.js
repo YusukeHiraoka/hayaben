@@ -420,8 +420,8 @@
     // 背景を透過した切り抜き写真（cutout: true）は丸で切らずに、頭の形のまま描く
     if (img && who.cutout) {
       const s = who.scale || 1;
-      const size = 3 * r * s; // 画像の1辺。顔がだいたい丸の大きさに収まる
-      ctx.drawImage(img, x - size / 2 + (who.offsetX || 0) * r, y - size * 0.556 + (who.offsetY || 0) * r, size, size);
+      const size = 2.1 * r * s; // 画像の1辺。頭がだいたい丸の大きさに収まる
+      ctx.drawImage(img, x - size / 2 + (who.offsetX || 0) * r, y - size * 0.5 + (who.offsetY || 0) * r, size, size);
       return;
     }
     circle(x, y, r + 1.5, '#2b2620');

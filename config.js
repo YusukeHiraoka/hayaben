@@ -3,14 +3,14 @@
 //   scale   … 拡大率。1 で写真の短い辺が丸にぴったり。顔が小さく写っている写真は 1.5〜2 くらいに
 //   offsetX … 写真を横にずらす量（丸の半径に対する割合）。+ で写真が右へ、- で左へ動く（顔が右に寄って写っていたら - にする）
 //   offsetY … 写真を縦にずらす量。+ で下へ、- で上へ動く（顔が写真の上のほうにあれば + にする）
-//   cutout  … true なら背景を透過したPNGとして、丸で切らずに頭の形のまま描く（scale 1 で顔が丸の大きさくらい）
+//   cutout  … true なら背景を透過した画像（PNG・WebP）として、丸で切らずに頭の形のまま描く（scale 1 で頭が丸の大きさくらい）
 // 写真が見つからないときは、名前入りの仮の丸で表示されます
 
 window.HAYABEN_CONFIG = {
   // 先生
   teacher: {
     name: '宮田寛太',
-    image: './assets/faces/miyata.png',
+    image: './assets/faces/miyata.webp',
     cutout: true,
     offsetX: 0,
     offsetY: 0,
@@ -31,17 +31,17 @@ window.HAYABEN_CONFIG = {
   // personality：'慎重'（先生の気配ですぐ隠す）・'ふつう'・'大胆'（ギリギリまで食べる）
   // exitLine：退出するときのひとこと
   students: [
-    { id: 'yusuke', name: 'ゆうすけ', image: './assets/faces/yusuke.png', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '大胆', exitLine: 'まだ半分残ってるのに…' },
-    { id: 'endo', name: 'えんどう', image: './assets/faces/endo.png', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: 'ふつう', exitLine: 'すみませんでした…' },
-    { id: 'satake', name: '佐竹', image: './assets/faces/satake.png', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '大胆', exitLine: 'からあげだけは…！' },
+    { id: 'yusuke', name: 'ゆうすけ', image: './assets/faces/yusuke.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '大胆', exitLine: 'まだ半分残ってるのに…' },
+    { id: 'endo', name: 'えんどう', image: './assets/faces/endo.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: 'ふつう', exitLine: 'すみませんでした…' },
+    { id: 'satake', name: '佐竹', image: './assets/faces/satake.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '大胆', exitLine: 'からあげだけは…！' },
     { id: 'kano', name: '加納', image: './assets/faces/kano.png', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '慎重', exitLine: 'なんで僕が…' },
-    { id: 'komiya', name: '古宮', image: './assets/faces/komiya.png', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: 'ふつう', exitLine: 'はい…行ってきます…' },
-    { id: 'hoshino', name: '星野', image: './assets/faces/hoshino.png', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '慎重', exitLine: 'バレてないと思ったのに' },
-    { id: 'fujita', name: '藤田', image: './assets/faces/fujita.png', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '大胆', exitLine: 'ごちそうさまでした！' },
-    { id: 'okada', name: '岡田', image: './assets/faces/okada.png', cutout: true, offsetX: 0, offsetY: 0, scale: 1.25, personality: 'ふつう', exitLine: '水筒だけ持っていっていいですか' },
-    { id: 'hirashima', name: '平島', image: './assets/faces/hirashima.png', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '慎重', exitLine: '…………' },
-    { id: 'yuta', name: 'ゆうたさん', image: './assets/faces/yuta.png', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '大胆', exitLine: 'ふっ…悔いはない' },
-    { id: 'miyazato', name: '宮里', image: './assets/faces/miyazato.png', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: 'ふつう', exitLine: 'ほっぺに詰めたのバレた…' },
+    { id: 'komiya', name: '古宮', image: './assets/faces/komiya.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: 'ふつう', exitLine: 'はい…行ってきます…' },
+    { id: 'hoshino', name: '星野', image: './assets/faces/hoshino.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '慎重', exitLine: 'バレてないと思ったのに' },
+    { id: 'fujita', name: '藤田', image: './assets/faces/fujita.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '大胆', exitLine: 'ごちそうさまでした！' },
+    { id: 'okada', name: '岡田', image: './assets/faces/okada.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: 'ふつう', exitLine: '水筒だけ持っていっていいですか' },
+    { id: 'hirashima', name: '平島', image: './assets/faces/hirashima.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '慎重', exitLine: '…………' },
+    { id: 'yuta', name: 'ゆうたさん', image: './assets/faces/yuta.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '大胆', exitLine: 'ふっ…悔いはない' },
+    { id: 'miyazato', name: '宮里', image: './assets/faces/miyazato.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: 'ふつう', exitLine: 'ほっぺに詰めたのバレた…' },
   ],
 
   // 退出させられる順番（生徒の id）。プレイヤーに選んだ人は飛ばして、残りの人がこの順に捕まる
