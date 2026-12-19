@@ -1,7 +1,7 @@
 // ミヤタカンタにバレずに早弁せよ（本体）
 // 教室・先生・クラスメイトは scene3d.js（Three.js）で3Dに描き、文字や演出はその上の 2D キャンバス（縦長 360×640 の座標）に重ねる
-import { createView } from './scene3d.js?v=20261219o';
-import { createBoss } from './boss.js?v=20261219o';
+import { createView } from './scene3d.js?v=20261219p';
+import { createBoss } from './boss.js?v=20261219p';
 (() => {
   'use strict';
   const CFG = window.HAYABEN_CONFIG;
@@ -393,7 +393,7 @@ import { createBoss } from './boss.js?v=20261219o';
       if (n.abunai > 0) n.abunai -= dt;
       if (n.surprise > 0) n.surprise -= dt;
       if (n.state === 'leaving') {
-        n.walk += dt / 4.5; // 教壇の前を通って出ていく
+        n.walk += dt / 2.6; // 教壇の前を通って出ていく
         if (n.walk >= 1) n.state = 'gone';
         continue;
       }
@@ -446,14 +446,14 @@ import { createBoss } from './boss.js?v=20261219o';
 
   function updateCut(dt) {
     cut.t += dt;
-    if (cut.t < 2.6) return;
+    if (cut.t < 1.8) return; // テンポよく（先生の顔 → 捕まった人の顔 → 歩いて出ていく）
     const n = cut.npc;
     // 出ていく生徒をカメラで追いかける（ドアから出たら自分の席に戻る）
     if (n.state === 'seated') {
       n.state = 'leaving';
       n.walk = 0;
     }
-    n.walk += dt / 4.5;
+    n.walk += dt / 2.6;
     if (n.walk < 1) return;
     n.state = 'gone';
     cut = null;
@@ -483,7 +483,7 @@ import { createBoss } from './boss.js?v=20261219o';
       case 'writing': // 黒板に書いている（安全）
         T.chalk += dt;
         if (Math.random() < dt * 5) sfx.chalk();
-        if (T.t >= T.dur && inPatrolEra() && !(SP.enabled && unseenLeft() && time - lastTripEnd >= SP.minGap) && (!patrolStarted || Math.random() > (PT.boardChance ?? 0.35))) {
+        if (T.t >= T.dur && inPatrolEra() && !(SP.enabled && unseenLeft()) && (!patrolStarted || Math.random() > (PT.boardChance ?? 0.35))) {
           startPatrol(); // 教卓を離れて見回り（見回りの時代はこれがいちばん多い）
           break;
         }
@@ -1165,7 +1165,9 @@ import { createBoss } from './boss.js?v=20261219o';
     if (SP.enabled && time >= SP.startAt) stageBanner('surprise', SP.banner || '先生の様子がおかしい…', SP.bannerSub || '');
     if (time >= ST.patrolAt) stageBanner('patrol', PT.banner || '見回りモード', PT.bannerSub || '');
     // 最終決戦：先生が黒板の前にいるとき（びっくり登場・捕まえる場面の途中は待つ）
-    if (time >= ST.tpsAt && !stageIntro && !amb && !cut && ['writing', 'warn', 'away', 'leaving', 'returning', 'watching', 'patrol'].includes(teacher.state)) {
+    // まだ出ていない登場が残っていれば、TPS を少しだけ（最大 tpsHold 秒）待って全種類を見せる
+    const holdTps = SP.enabled && unseenLeft() && time < ST.tpsAt + (ST.tpsHold ?? 15);
+    if (time >= ST.tpsAt && !holdTps && !trip && !stageIntro && !amb && !cut && ['writing', 'warn', 'away', 'leaving', 'returning', 'watching', 'patrol'].includes(teacher.state)) {
       if (teacher.state === 'patrol' || teacher.state === 'away' || teacher.state === 'leaving') teacherX = 0;
       startTpsIntro();
     }
@@ -1511,7 +1513,7 @@ import { createBoss } from './boss.js?v=20261219o';
   /** カメラ：ふだんは自分の席。捕まった場面は先生→捕まった人の顔へ、ゲームオーバーは先生のブチギレ顔へ寄る */
   function camState() {
     if (cut) {
-      if (cut.t < 1.3) return { mode: 'teacher', k: 1 };
+      if (cut.t < 1.0) return { mode: 'teacher', k: 1 };
       return { mode: 'student', npc: cut.npc, k: 1, wide: cut.npc.state === 'leaving' ? clamp(cut.npc.walk / 0.15, 0, 1) : 0 };
     }
     // ラスボス戦：登場はスポットライトの先生に寄り、戦いは教室を上から見下ろす。エンディングは自分の席から
@@ -1738,7 +1740,7 @@ import { createBoss } from './boss.js?v=20261219o';
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
     speedLines(W / 2, 260, 0.18 * k, t);
-    if (t > 0.3 && t < 1.3) {
+    if (t > 0.2 && t < 1.0) {
       const line = CFG.teacher.catchLine.replace('{name}', n.who.name);
       ctx.font = '900 26px sans-serif';
       const tw = ctx.measureText(line).width;
@@ -1751,7 +1753,7 @@ import { createBoss } from './boss.js?v=20261219o';
       text(line, 0, 0, size, '#c0392b');
       ctx.restore();
     }
-    if (t > 1.5) {
+    if (t > 1.05) {
       // 捕まった生徒のひとこと
       const line = n.who.exitLine;
       ctx.font = '700 17px sans-serif';
