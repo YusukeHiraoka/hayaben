@@ -106,8 +106,46 @@ import { createView } from './scene3d.js';
     pop: () => tone('triangle', 220, 760, 0.16, 0.2), // ニュッ
     feint: () => (tone('sine', 620, 900, 0.08, 0.14), tone('sine', 700, 1000, 0.08, 0.14, 0.18)),
   };
-  window.addEventListener('pointerdown', audio);
-  window.addEventListener('keydown', audio);
+  // ───────── ボイス（遠藤）。最初に画面に触れたときに読み込む（スマホでも鳴るように） ─────────
+  const VC = CFG.voices || { enabled: false };
+  const HV = VC.horakoiyo || { on: false };
+  const voiceBuf = {};
+  let voicesLoading = false;
+  function loadVoices() {
+    if (voicesLoading || !ac || !VC.enabled) return;
+    voicesLoading = true;
+    for (const k of ['horakoiyo', 'nandeinno']) {
+      const v = VC[k];
+      if (!v || !v.on) continue;
+      fetch(v.file)
+        .then((r) => r.arrayBuffer())
+        .then((b) => new Promise((ok, ng) => ac.decodeAudioData(b, ok, ng)))
+        .then((buf) => (voiceBuf[k] = buf))
+        .catch(() => console.warn(`ボイスが読み込めません：${v.file}`));
+    }
+  }
+  /** ボイスを鳴らす。muffled：廊下から聞こえるこもった小さな声 */
+  function voice(k, muffled = false) {
+    const buf = voiceBuf[k];
+    if (!ac || !buf || !VC.enabled || !VC[k]?.on) return;
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+    const g = ac.createGain();
+    g.gain.value = (VC.volume ?? 1) * (muffled ? HV.hallwayVolume ?? 0.35 : 1);
+    let node = src;
+    if (muffled) {
+      const f = ac.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 650;
+      src.connect(f);
+      node = f;
+    }
+    node.connect(g).connect(ac.destination);
+    src.start();
+  }
+  const unlockAudio = () => (audio(), loadVoices());
+  window.addEventListener('pointerdown', unlockAudio);
+  window.addEventListener('keydown', unlockAudio);
 
   // ───────── 記録（ハイスコア・図鑑） ─────────
   const load = (k, d) => {
@@ -149,6 +187,8 @@ import { createView } from './scene3d.js';
   let amb = null; // いま起きている登場 { kind, phase: omen|appear|stay|feint, t, dur, feint, npc, look, broken, tick }
   let trip = null; // 職員室へ出ていってから戻るまで { feints, count, last }
   let lastTripEnd = -999;
+  let tauntAt = 0; // 次に遠藤が「ほらこいよ」と言う時刻
+  let hallT = 0; // 廊下から声が聞こえている残り時間
   let overKind = null; // どこから現れた先生にやられたか（黒板の前なら null）
   let replaying = false; // 図鑑から登場シーンを見直している
   /** 図鑑：やられた登場の種類 */
@@ -184,6 +224,8 @@ import { createView } from './scene3d.js';
     lastTripEnd = -999;
     overKind = null;
     replaying = false;
+    tauntAt = rand(HV.firstMin ?? 10, HV.firstMax ?? 20); // 最初の1回は必ずこのあいだに
+    hallT = 0;
     overT = 0;
     shake = 0;
     show('title', false);
@@ -250,6 +292,8 @@ import { createView } from './scene3d.js';
   function updateNpcs(dt) {
     const T = teacher;
     for (const n of npcs) {
+      if (n.taunt > 0) n.taunt -= dt;
+      if (n.surprise > 0) n.surprise -= dt;
       if (n.state === 'leaving') {
         n.walk += dt / 4.5; // 教壇の前を通って出ていく
         if (n.walk >= 1) n.state = 'gone';
@@ -440,6 +484,10 @@ import { createView } from './scene3d.js';
         A.dur = 0.22;
         A.broken = A.kind === 'window';
         sfx[APPEAR_SFX[A.kind]]();
+        // 本物の登場のときだけ「なんでいんの？」。遠藤が席にいれば驚く
+        voice('nandeinno');
+        const e = npcs.find((x) => x.who.id === (VC.nandeinno?.who || 'endo'));
+        if (e && e.state === 'seated') e.surprise = 1.3;
         if (A.kind === 'ceiling') sfx.pop();
       }
     } else if (A.phase === 'appear') {
@@ -468,6 +516,26 @@ import { createView } from './scene3d.js';
       if (trip) trip.feints++;
       amb = null;
       setState('away', rand(1, 2.2));
+    }
+  }
+
+  // ───────── 遠藤の「ほらこいよ」 ─────────
+  // 先生が板書中でこっちを見ていない隙だけ（予兆・振り向き・監視中は先生の合図を聞きやすくするため出さない）
+  function updateTaunt(dt) {
+    hallT = Math.max(0, hallT - dt);
+    if (!VC.enabled || !HV.on || !me || me.id === HV.who || time < tauntAt) return;
+    const T = teacher;
+    if (amb || cut || T.state !== 'writing' || T.dur - T.t < 1.3) return; // 言い終わる前に先生が動かないときだけ
+    const n = npcs.find((x) => x.who.id === HV.who);
+    if (!n) return;
+    tauntAt = time + rand(HV.intervalMin, HV.intervalMax);
+    if (n.state === 'seated') {
+      n.taunt = 1.4;
+      voice('horakoiyo');
+    } else if (Math.random() < HV.hallwayChance) {
+      // 退出したあとは、ときどき廊下から小さく
+      voice('horakoiyo', true);
+      hallT = 1.6;
     }
   }
 
@@ -658,6 +726,24 @@ import { createView } from './scene3d.js';
     if (teacher.state === 'leaving' && teacher.t < 1.8) {
       const h = view.teacherHead();
       bubble(clamp(h.x + 40, 110, W - 110), h.y - 40, SP.leaveLine);
+    }
+    // 遠藤：挑発の吹き出し・驚き
+    for (const n of npcs) {
+      if (!(n.taunt > 0) && !(n.surprise > 0)) continue;
+      const h = view.npcHead(n);
+      if (!h) continue;
+      if (n.taunt > 0) bubble(clamp(h.x + 40, 80, W - 80), h.y - 58, HV.line || 'ほらこいよ');
+      if (n.surprise > 0) {
+        text('！', h.x + 30, h.y - 50, 34, '#e8273c');
+        // 遠藤が画面の外のこともあるので、だれの声か分かるように名前をつける
+        if (n.surprise > 0.4) bubble(clamp(h.x + 40, 110, W - 110), clamp(h.y - 92, 90, 520), `${n.who.name}「${VC.nandeinno?.line || 'なんでいんの？'}」`);
+      }
+    }
+    if (hallT > 0) {
+      const d = view.doorPos();
+      ctx.globalAlpha = Math.min(1, hallT * 2) * 0.85;
+      text(`…${HV.line || 'ほらこいよ'}…`, clamp(d.x - 20, 70, W - 70), d.y - 60, 13, '#e9e2cf', 700);
+      ctx.globalAlpha = 1;
     }
     // びっくり登場の予兆の文字（音が出せないときも気づけるように）
     if (amb && (amb.phase === 'omen' || amb.phase === 'feint')) {
@@ -1051,6 +1137,7 @@ import { createView } from './scene3d.js';
       updatePlayer(dt);
       updateTeacher(dt);
       updateNpcs(dt);
+      updateTaunt(dt);
     } else if (mode === 'over') {
       overT += dt;
       shake = Math.max(0, shake - dt * 1.2);

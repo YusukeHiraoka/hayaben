@@ -56,6 +56,27 @@ window.HAYABEN_CONFIG = {
   // 黒板に書かれていく文字
   boardLines: ['第3章　二次関数', 'y = ax² + bx + c', '頂点 (p, q)', 'y = a(x − p)² + q', '軸は x = p', '※テストに出る'],
 
+  // 遠藤のボイス（assets/voices/ の音声。最初に画面に触れたときに読み込む）
+  voices: {
+    enabled: true, // false でボイスを全部止める
+    volume: 1.0, // ボイスの音量（0〜1 くらい。大きくしたいときは 1.5 なども可）
+    // 「ほらこいよ」：先生が板書中の隙に、遠藤が振り向いて手招きしながら挑発する
+    horakoiyo: {
+      on: true,
+      file: './assets/voices/endo_horakoiyo.mp3',
+      line: 'ほらこいよ',
+      who: 'endo', // しゃべる生徒の id（この人をプレイヤーに選んだときは出ない）
+      firstMin: 10, // 最初の1回はスタートからこの秒数のあいだに必ず出す
+      firstMax: 20,
+      intervalMin: 20, // その後はこの秒数ごとにランダム
+      intervalMax: 40,
+      hallwayChance: 0.5, // 退出したあと、廊下から聞こえる確率（出番が来るたび）
+      hallwayVolume: 0.35, // 廊下から聞こえるときの音量（こもった声）
+    },
+    // 「なんでいんの？」：びっくり登場で先生が飛び出した瞬間（フェイントでは流さない）
+    nandeinno: { on: true, who: 'endo', file: './assets/voices/endo_nandeinno.mp3', line: 'なんでいんの？' },
+  },
+
   // 後半の「宮田先生びっくり登場」
   // startAt 秒をすぎると、板書のあとに ときどき先生が職員室へ出ていき、どこかから突然戻ってくる
   surprise: {

@@ -864,9 +864,29 @@ export function createView(canvas, CFG) {
       o.head.scale.setScalar(1);
       o.tilt = null;
       o.chop.visible = eating;
+      o.hands[0].position.set(-0.2, 0.75, 0.26);
       const k = eating ? Math.abs(Math.sin(n.chew * 10)) : 0;
       o.hands[1].position.set(0.2 - k * 0.12, 0.75 + k * 0.2, 0.26 - k * 0.12);
       o.book.rotation.x = (1 - n.hide) * 1.45; // 倒すとこちら側へ寝かせる
+      if (n.taunt > 0) {
+        // こっちを振り向いて手招き「ほらこいよ」
+        const tt = 1.4 - n.taunt;
+        o.g.rotation.y = camYaw;
+        o.chop.visible = false;
+        o.hands[1].position.set(0.24, 0.98 + Math.max(0, Math.sin(tt * 13)) * 0.09, 0.3 - Math.max(0, Math.sin(tt * 13)) * 0.06);
+        o.head.position.y = 1.1 + Math.sin(tt * 6) * 0.015;
+        o.tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.12); // ちょっと首をかしげて挑発
+      }
+      if (n.surprise > 0) {
+        // 先生のほうを見て驚く（ビクッと跳ねてのけぞる）
+        const st = 1.3 - n.surprise;
+        const toward = ambG.visible ? Math.sign(ambG.position.x - x) || 1 : 1;
+        o.head.position.y = 1.08 + Math.max(0, Math.sin(Math.min(1, st * 4) * Math.PI)) * 0.14;
+        o.g.rotation.y = camYaw * 0.6 + toward * 0.7;
+        o.tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -toward * 0.22);
+        o.chop.visible = false;
+        o.hands.forEach((h, i) => h.position.set((i ? 1 : -1) * 0.22, 0.95, 0.2));
+      }
       return;
     }
     // 出ていく：立って通路へ、前のドアまでトボトボ
@@ -922,6 +942,7 @@ export function createView(canvas, CFG) {
     project,
     /** 先生の頭・クラスメイトの頭の画面上の位置 */
     teacherHead: () => project(teacherFace()),
+    doorPos: () => project(new THREE.Vector3(DOOR.x, 1.5, ROOM.front)),
     /** びっくり登場の気配のする場所（画面上） */
     ambFocus: () => (ambFocus ? project(ambFocus) : null),
     npcHead: (n) => (npcObj.has(n) ? project(headWorld(npcObj.get(n).head)) : null),
