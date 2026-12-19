@@ -2,18 +2,51 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>バレずに早弁せよ</title>
 <style>
-  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#1f3b2d;color:#f4f1e8;font-family:sans-serif;text-align:center}
-  h1{font-size:1.6rem;margin:0 0 .5rem}
-  p{opacity:.8}
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #14261c; touch-action: none; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif; color: #f4f1e8; }
+  #game { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: block; }
+  /* 画面（タイトル・リザルト・図鑑）はキャンバスの上に重ねる */
+  .ov { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 20, 14, 0.72); z-index: 5; }
+  .ov[hidden] { display: none; }
+  .panel { width: min(92vw, 420px); max-height: 92vh; overflow-y: auto; background: #f7f1e1; color: #2b2620; border-radius: 18px; padding: 18px 16px;
+    box-shadow: 0 10px 0 #b9a77e, 0 16px 40px rgba(0,0,0,0.5); text-align: center; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+  .panel h1 { margin: 0 0 4px; font-size: 26px; line-height: 1.2; color: #c0392b; text-shadow: 2px 2px 0 #f3c86b; }
+  .panel h2 { margin: 0 0 8px; font-size: 20px; }
+  .sub { font-size: 12px; color: #6b6255; }
+  .btn { font: inherit; font-weight: 900; font-size: 18px; border: 0; border-radius: 14px; padding: 12px 22px; margin: 6px 4px; cursor: pointer;
+    background: #e8573c; color: #fff; box-shadow: 0 5px 0 #a33a24; touch-action: manipulation; }
+  .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #a33a24; }
+  .btn.gray { background: #7d8a80; box-shadow: 0 5px 0 #4f5a52; }
 </style>
 </head>
 <body>
-  <div>
-    <h1>🍱 バレずに早弁せよ</h1>
-    <p>準備中…（Claude Codeで制作中）</p>
+  <canvas id="game"></canvas>
+
+  <!-- タイトル -->
+  <div class="ov" id="title">
+    <div class="panel">
+      <h1>ミヤタカンタに<br>バレずに早弁せよ</h1>
+      <div class="sub">先生が黒板を向いているあいだに弁当を食べよう。<br>振り向いたときに食べていたらアウト！</div>
+      <div style="margin:10px 0 4px;font-weight:900">スマホ：ボタン長押し ／ PC：スペースかマウス長押し</div>
+      <button class="btn" id="startBtn">スタート</button>
+    </div>
   </div>
+
+  <!-- リザルト -->
+  <div class="ov" id="result" hidden>
+    <div class="panel">
+      <h2 id="resTitle">ゲームオーバー</h2>
+      <div id="resBody"></div>
+      <button class="btn" id="retryBtn">もう一回</button>
+      <button class="btn gray" id="toTitleBtn">タイトルへ</button>
+    </div>
+  </div>
+
+  <script src="./config.js"></script>
+  <script src="./game.js"></script>
 </body>
 </html>
