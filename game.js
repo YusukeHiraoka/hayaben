@@ -27,6 +27,92 @@
   const lerp = (a, b, t) => a + (b - a) * t;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+  // ───────── 効果音（Web Audio で作る） ─────────
+  let ac = null;
+  function audio() {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      ac = new AC();
+    }
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  /** 音を1つ鳴らす。type：波形、f0→f1：音の高さの変化、vol：大きさ、len：長さ（秒） */
+  function tone(type, f0, f1, vol, len, delay = 0) {
+    const a = ac;
+    if (!a) return;
+    const t = a.currentTime + delay;
+    const o = a.createOscillator();
+    const g = a.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + len);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(a.destination);
+    o.start(t);
+    o.stop(t + len + 0.05);
+  }
+  /** ノイズ（シュッ・ガサッ）。hp：これより低い音を消す（高いほど軽い音） */
+  function noise(vol, len, hp = 800, delay = 0) {
+    const a = ac;
+    if (!a) return;
+    const t = a.currentTime + delay;
+    const buf = a.createBuffer(1, Math.ceil(a.sampleRate * len), a.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const src = a.createBufferSource();
+    src.buffer = buf;
+    const f = a.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.value = hp;
+    const g = a.createGain();
+    g.gain.value = vol;
+    src.connect(f).connect(g).connect(a.destination);
+    src.start(t);
+  }
+  const sfx = {
+    chew: () => noise(0.05, 0.06, 2500), // もぐっ
+    book: () => noise(0.12, 0.1, 1200), // 教科書をパタッ
+    done: () => (tone('triangle', 880, 880, 0.15, 0.12), tone('triangle', 1320, 1320, 0.15, 0.2, 0.1)), // 完食
+    chalk: () => noise(0.025, 0.03, 4000), // カッ
+    warn: () => tone('sine', 300, 200, 0.12, 0.25), // ……ん？
+    turn: () => noise(0.12, 0.18, 400), // バッ
+    caught: () => (tone('square', 160, 60, 0.18, 0.5), tone('sawtooth', 420, 180, 0.12, 0.6, 0.05)), // ドーン！
+    banner: () => [0, 0.12, 0.24].forEach((d) => tone('square', 110, 90, 0.12, 0.1, d)),
+    // 怒鳴り声：ゆれる低いノコギリ波＋ガーッというノイズ＋ドンッ
+    shout: () => {
+      tone('square', 90, 40, 0.3, 0.5);
+      noise(0.25, 0.6, 300);
+      for (let i = 0; i < 6; i++) tone('sawtooth', 260 - i * 15, 200 - i * 15, 0.13, 0.12, i * 0.09);
+    },
+    secret: () => [523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, f, 0.1, 0.4, i * 0.18)),
+  };
+  window.addEventListener('pointerdown', audio);
+  window.addEventListener('keydown', audio);
+
+  // ───────── 記録（ハイスコア・図鑑） ─────────
+  const load = (k, d) => {
+    try {
+      return JSON.parse(localStorage.getItem(k)) ?? d;
+    } catch {
+      return d;
+    }
+  };
+  const save = (k, v) => {
+    try {
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch {
+      // 保存できなくても遊べる
+    }
+  };
+  let best = load('hayaben.best', { time: 0, count: 0 });
+  /** 図鑑：退出シーンを見た生徒の id */
+  let zukan = new Set(load('hayaben.zukan', []));
+  let newUnlocks = [];
+
   // ───────── ゲームの状態 ─────────
   let mode = 'title'; // title | play | over
   let time = 0; // 生存時間（秒）
@@ -64,6 +150,7 @@
     setState('writing', writeDur() + 1.5); // 最初は少し長めに
     Object.assign(player, { holding: false, cover: 1, eat: 0, count: 0, chew: 0 });
     npcs = makeNpcs();
+    newUnlocks = [];
     cut = null;
     banner = null;
     duel = false;
@@ -71,6 +158,7 @@
     shake = 0;
     show('title', false);
     show('result', false);
+    resultShown = false;
   }
 
   /** プレイヤーが見つかる状態か：食べている、または教科書を立てきれていない */
@@ -82,7 +170,8 @@
     shake = 1;
     player.holding = false;
     angryLine = CFG.teacher.angryLines[Math.floor(Math.random() * CFG.teacher.angryLines.length)];
-    setTimeout(showResult, 1800);
+    sfx.turn();
+    sfx.shout();
   }
 
   // ───────── クラスメイト ─────────
@@ -155,6 +244,12 @@
     if (!due) return;
     cut = { npc: due, t: 0 };
     player.holding = false;
+    sfx.caught();
+    if (!zukan.has(due.who.id)) {
+      zukan.add(due.who.id);
+      newUnlocks.push(due.who.name);
+      save('hayaben.zukan', [...zukan]);
+    }
   }
 
   function updateCut(dt) {
@@ -167,6 +262,7 @@
     anger = Math.min(1, anger + D.angerPerCatch);
     setState('watching', rand(D.watchMin, D.watchMax)); // 怒ったあと、もう一度こっちを見る
     const left = npcs.filter((x) => x.state === 'seated').length;
+    if (left <= 1) sfx.banner();
     if (left === 1) banner = { text: '最後の1人！', sub: CFG.teacher.lastOneLine, t: 0 };
     if (left === 0) {
       duel = true;
@@ -183,14 +279,19 @@
     switch (T.state) {
       case 'writing': // 黒板に書いている（安全）
         T.chalk += dt;
+        if (Math.random() < dt * 5) sfx.chalk();
         if (T.t >= T.dur) {
           T.feint = Math.random() < feintProb();
           T.twitch = 1;
           setState('warn', warnDur());
+          sfx.warn();
         }
         break;
       case 'warn': // 予兆：チョークが止まる・肩がピクッ・「……ん？」
-        if (T.t >= T.dur) setState(T.feint ? 'writing' : 'turning', T.feint ? writeDur() : turnDur());
+        if (T.t >= T.dur) {
+          if (!T.feint) sfx.turn();
+          setState(T.feint ? 'writing' : 'turning', T.feint ? writeDur() : turnDur());
+        }
         break;
       case 'turning':
         T.face = clamp(T.t / T.dur, 0, 1);
@@ -231,13 +332,19 @@
       P.cover = Math.max(0, P.cover - dt / 0.08); // 教科書を倒す
       if (P.cover <= 0) {
         P.eat += dt * D.eatSpeed;
+        const before = Math.floor(P.chew * 4);
         P.chew += dt;
+        if (Math.floor(P.chew * 4) !== before) sfx.chew();
         if (P.eat >= 1) {
           P.eat = 0;
           P.count++;
+          sfx.done();
         }
       }
-    } else P.cover = Math.min(1, P.cover + dt / D.hideTime); // 教科書を立てる
+    } else {
+      if (P.cover === 0) sfx.book();
+      P.cover = Math.min(1, P.cover + dt / D.hideTime); // 教科書を立てる
+    }
   }
 
   // ───────── 入力（長押し） ─────────
@@ -670,8 +777,8 @@
     if (k >= 1) {
       ctx.font = '900 22px sans-serif';
       const w = Math.min(W - 20, ctx.measureText(angryLine).width + 30);
-      rr(W / 2 - w / 2, 430, w, 56, 16, '#fff');
-      text(angryLine, W / 2, 458, Math.min(22, (22 * (W - 50)) / ctx.measureText(angryLine).width), '#c0392b');
+      rr(W / 2 - w / 2, 62, w, 56, 16, '#fff');
+      text(angryLine, W / 2, 90, Math.min(22, (22 * (W - 50)) / ctx.measureText(angryLine).width), '#c0392b');
     }
   }
 
@@ -692,18 +799,120 @@
     if (cut) drawCut();
     if (banner && !cut) drawBanner(lastDt);
     if (mode === 'over') drawOver();
+    if (mode === 'secret') drawSecret();
+  }
+
+  /** 隠しシーン：図鑑を全部解放したときの、宮田先生の特別なひとこと */
+  let secretT = 0;
+  function drawSecret() {
+    const lines = CFG.teacher.secretLines;
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#f6b26b');
+    g.addColorStop(1, '#7a3d5c');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    // 夕日の差す窓
+    ctx.fillStyle = 'rgba(255,240,200,0.25)';
+    for (let i = 0; i < 3; i++) ctx.fillRect(30 + i * 110, 60, 80, 150);
+    const k = clamp(secretT / 0.8, 0, 1);
+    drawFace(CFG.teacher, 180, 300 - k * 20, 90);
+    text('宮田先生', 180, 410, 18, '#fff');
+    const i = Math.min(lines.length - 1, Math.floor(secretT / 2.4));
+    if (secretT > 0.8) {
+      ctx.font = '900 18px sans-serif';
+      const tw = ctx.measureText(lines[i]).width;
+      rr(20, 440, W - 40, 70, 16, 'rgba(255,255,255,0.92)');
+      text(lines[i], W / 2, 475, Math.min(18, (18 * (W - 70)) / tw), '#5c2a3d');
+    }
+    text('タップでもどる', W / 2, 600, 12, 'rgba(255,255,255,0.8)', 700);
   }
 
   // ───────── 画面（タイトル・リザルト） ─────────
   const $ = (id) => document.getElementById(id);
   const show = (id, v) => ($(id).hidden = !v);
+  let resultShown = false;
   function showResult() {
     if (mode !== 'over') return;
+    resultShown = true;
     const out = npcs.filter((n) => n.state !== 'seated').map((n) => n.who.name);
-    $('resBody').innerHTML = `<div style="font-size:30px;font-weight:900;margin:6px 0">${time.toFixed(1)}秒</div><div>完食した弁当：${player.count}個</div>
-      <div class="sub" style="margin-top:6px">退出させられたクラスメイト：${out.length ? out.join('、') : 'なし'}</div>`;
+    const newBest = time > best.time;
+    const prev = best;
+    if (newBest || player.count > best.count) {
+      best = { time: Math.max(best.time, time), count: Math.max(best.count, player.count) };
+      save('hayaben.best', best);
+    }
+    $('resBody').innerHTML = `${newBest ? '<div class="newbest">ハイスコア更新！</div>' : ''}
+      <div style="font-size:30px;font-weight:900;margin:2px 0">${time.toFixed(1)}秒</div>
+      <div>完食した弁当：<b>${player.count}個</b></div>
+      <div class="sub" style="margin-top:4px">退出させられたクラスメイト：${out.length ? out.join('、') : 'なし'}</div>
+      ${newUnlocks.length ? `<div style="margin-top:4px;font-weight:900;color:#c0392b">図鑑に追加：${newUnlocks.join('、')}</div>` : ''}
+      <div class="sub" style="margin-top:4px">ハイスコア ${Math.max(prev.time, time).toFixed(1)}秒 ／ 最多 ${best.count}個</div>`;
     show('result', true);
   }
+
+  // ───────── 図鑑 ─────────
+  function showZukan() {
+    mode = 'title';
+    cut = null;
+    show('title', false);
+    show('zukan', true);
+    const all = CFG.students.every((s) => zukan.has(s.id));
+    const box = $('zukanGrid');
+    box.innerHTML = '';
+    for (const s of CFG.students) {
+      const open = zukan.has(s.id);
+      const b = document.createElement('button');
+      b.className = 'face' + (open ? '' : ' lock');
+      const c = document.createElement('canvas');
+      c.width = c.height = 112;
+      if (open) faceCanvas(c.getContext('2d'), s);
+      else silhouette(c.getContext('2d'));
+      b.appendChild(c);
+      b.insertAdjacentHTML('beforeend', `<span>${open ? s.name : '？？？'}</span>`);
+      if (open) b.onclick = () => replay(s);
+      box.appendChild(b);
+    }
+    // 全員解放で隠しシーン
+    const sec = $('secretBtn');
+    sec.hidden = !all;
+    $('zukanNote').textContent = all
+      ? '全員そろった！宮田先生から何かあるようだ…'
+      : `${zukan.size} / ${CFG.students.length} 人。生き残って退出シーンを見ると解放（自分以外の人で遊ぶと、その人にも会える）`;
+  }
+  function silhouette(g) {
+    g.fillStyle = '#4a4438';
+    g.beginPath();
+    g.arc(56, 56, 52, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#f0e8d4';
+    g.font = '900 40px sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('？', 56, 58);
+  }
+  /** 図鑑から退出シーンを見直す */
+  function replay(who) {
+    show('zukan', false);
+    mode = 'replay';
+    npcs = [];
+    cut = { npc: { who }, t: 0 };
+    sfx.caught();
+  }
+  function playSecret() {
+    show('zukan', false);
+    mode = 'secret';
+    secretT = 0;
+    sfx.secret();
+  }
+  cv.addEventListener('pointerdown', () => {
+    if (mode === 'secret' && secretT > 1) showZukan();
+  });
+  $('zukanBtn').onclick = showZukan;
+  $('zukanBack').onclick = () => {
+    show('zukan', false);
+    show('title', true);
+  };
+  $('secretBtn').onclick = playSecret;
   // プレイヤーを選ぶ（前回選んだ人を覚えておく）
   const pick = $('pick');
   me = CFG.students.find((s) => s.id === localStorage.getItem('hayaben.me')) || null;
@@ -745,7 +954,13 @@
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     lastDt = dt;
-    if (mode === 'play' && cut) updateCut(dt);
+    if (mode === 'replay') {
+      cut.t += dt;
+      if (cut.t > 2.8) showZukan();
+    } else if (mode === 'secret') {
+      secretT += dt;
+      if (secretT > CFG.teacher.secretLines.length * 2.4 + 1.5) showZukan();
+    } else if (mode === 'play' && cut) updateCut(dt);
     else if (mode === 'play') {
       time += dt;
       updatePlayer(dt);
@@ -754,6 +969,7 @@
     } else if (mode === 'over') {
       overT += dt;
       shake = Math.max(0, shake - dt * 1.2);
+      if (overT > 1.8 && !resultShown) showResult();
     }
     draw();
     requestAnimationFrame(frame);

@@ -26,6 +26,11 @@
   .face canvas { width: 100%; max-width: 56px; aspect-ratio: 1; display: block; margin: 0 auto; }
   .face span { display: block; font-size: 11px; font-weight: 900; color: #2b2620; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .face.on { border-color: #e8573c; background: #ffe7c7; }
+  #zukanGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 10px 0; }
+  .face.lock { cursor: default; opacity: 0.8; }
+  /* リザルトは下に出して、先生のブチギレ顔を見せる */
+  .ov.low { align-items: flex-end; background: linear-gradient(transparent 40%, rgba(10,20,14,0.6)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .newbest { display: inline-block; font-weight: 900; color: #fff; background: #e8573c; border-radius: 10px; padding: 3px 12px; }
   .btn.gray { background: #7d8a80; box-shadow: 0 5px 0 #4f5a52; }
 </style>
 </head>
@@ -41,11 +46,23 @@
       <div style="margin-top:8px;font-weight:900">自分はだれ？</div>
       <div id="pick"></div>
       <button class="btn" id="startBtn">スタート</button>
+      <button class="btn gray" id="zukanBtn">図鑑</button>
+    </div>
+  </div>
+
+  <!-- 図鑑 -->
+  <div class="ov" id="zukan" hidden>
+    <div class="panel">
+      <h2>退出シーン図鑑</h2>
+      <div class="sub" id="zukanNote"></div>
+      <div id="zukanGrid"></div>
+      <button class="btn" id="secretBtn" hidden>隠しシーンを見る</button>
+      <button class="btn gray" id="zukanBack">もどる</button>
     </div>
   </div>
 
   <!-- リザルト -->
-  <div class="ov" id="result" hidden>
+  <div class="ov low" id="result" hidden>
     <div class="panel">
       <h2 id="resTitle">ゲームオーバー</h2>
       <div id="resBody"></div>
