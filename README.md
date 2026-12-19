@@ -6,13 +6,18 @@
 - 操作：スマホは画面を長押し、PCはスペースキーかマウスの長押しで食べる。離すと教科書を立てて隠す
 
 ## ファイル
-- `index.html` … 画面の枠（タイトル・リザルト・図鑑）
-- `game.js` … ゲーム本体
+- `index.html` … 画面の枠（タイトル・リザルト・図鑑）。Three.js は CDN（jsDelivr）から読み込む（ビルド不要）
+- `game.js` … ゲームの仕組みと、3Dの上に重ねる文字・演出（2D）
+- `scene3d.js` … 3Dの教室・先生・クラスメイト・カメラ（Three.js）
 - `config.js` … 名前・顔写真・セリフ・退出の順番と時刻・難しさ（ここだけ書きかえればよい）
-- `assets/faces/` … 顔写真（miyata.jpg、yusuke.jpg、endo.jpg、satake.jpg、kano.jpg、komiya.jpg、hoshino.jpg、fujita.jpg、okada.jpg、hirashima.jpg、yuta.jpg）
+- `assets/faces/` … 顔写真（背景を透過した 768px の WebP。PNG でもよい）
+- `tools/crop_faces.py` … 元写真から顔の切り抜きを作るスクリプト（rembg を使う）
 
 ## 顔写真の合わせ方
-`config.js` の各人の `scale`（拡大率）、`offsetX`・`offsetY`（ずらす量）を変えて、ページを再読み込みする。タイトルの「自分はだれ？」の丸で確認できる。写真がないときは名前入りの丸で表示される。
+`config.js` の各人の `scale`（拡大率）、`offsetX`・`offsetY`（ずらす量）を変えて、ページを再読み込みする。タイトルの「自分はだれ？」の顔と、ゲーム中の顔の両方に効く。写真がないときは名前入りの丸で表示される。
+
+## 動作の確認
+URL の最後に `?debug=1` をつけると、右上に fps と1フレームの描画回数が出る。
 
 ## 記録
 ハイスコアと図鑑は端末（localStorage）に保存する。

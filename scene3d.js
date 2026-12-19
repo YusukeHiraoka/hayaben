@@ -1,6 +1,7 @@
 // 3Dの教室（Three.js）。ゲームの仕組みは game.js、ここは見た目だけ
 // 単位はメートル。z がマイナスの方向が黒板、プレイヤーの席はカメラのある z = 1.25 あたり
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.171.0/build/three.module.min.js';
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -19,7 +20,7 @@ const TEACHER_HEAD = 1.1;
 export function createView(canvas, CFG) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
@@ -317,55 +318,74 @@ export function createView(canvas, CFG) {
       seats.push({ x, z: r.z });
     }
   }
+  mergeStatic([...scene.children, ...podium.children, ...door.children].filter((m) => m.isMesh && m !== boardMesh && !m.material.transparent));
+
+  /** 動かない物（壁・机・椅子など）を、同じ色ごとに1つの形にまとめて描く回数を減らす（スマホで軽く） */
+  function mergeStatic(meshes) {
+    const groups = new Map();
+    for (const m of meshes) {
+      m.updateWorldMatrix(true, false);
+      const key = `${m.material.color.getHexString()}|${m.material.map?.uuid || ''}|${m.castShadow}`;
+      if (!groups.has(key)) groups.set(key, { mat: m.material, cast: m.castShadow, geos: [] });
+      groups.get(key).geos.push(m.geometry.clone().applyMatrix4(m.matrixWorld));
+      m.removeFromParent();
+    }
+    for (const g of groups.values()) {
+      const merged = new THREE.Mesh(mergeGeometries(g.geos), g.mat);
+      merged.castShadow = g.cast;
+      merged.receiveShadow = true;
+      scene.add(merged);
+    }
+  }
 
   // ───────── クラスメイト（2〜3頭身） ─────────
   const npcObj = new Map();
   const gakuran = mat('#1e2a44');
+  // 形と色は全員で使い回す。腕は胴に、両脚は1つにまとめて描く回数を減らす
+  const geo = (g, x, y, z, rx = 0, sx = 1, sy = 1, sz = 1) =>
+    g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, 0)), new THREE.Vector3(sx, sy, sz)));
+  const capGeo = (r, len) => new THREE.CapsuleGeometry(r, len, 4, 10);
+  const SG = {
+    body: mergeGeometries([capGeo(0.19, 0.08).applyMatrix4(new THREE.Matrix4().makeScale(1, 1, 0.75)).translate(0, 0.66, 0), geo(capGeo(0.055, 0.18), -0.2, 0.72, 0.12, 1.2), geo(capGeo(0.055, 0.18), 0.2, 0.72, 0.12, 1.2)]),
+    legs: mergeGeometries([capGeo(0.07, 0.28).translate(-0.08, 0.24, 0), capGeo(0.07, 0.28).translate(0.08, 0.24, 0)]),
+    hand: new THREE.SphereGeometry(0.05, 8, 6),
+    chop: mergeGeometries([new THREE.BoxGeometry(0.01, 0.01, 0.22).translate(-0.012, 0, -0.1), new THREE.BoxGeometry(0.01, 0.01, 0.22).translate(0.012, 0, -0.1)]),
+    bento: new THREE.BoxGeometry(0.22, 0.05, 0.14).translate(0, 0.745, 0.42),
+    okazu: new THREE.BoxGeometry(0.08, 0.051, 0.12).translate(-0.06, 0.746, 0.42),
+    book: new THREE.BoxGeometry(0.34, 0.2, 0.02).translate(0, 0.1, 0),
+  };
+  const SM = { chop: mat('#6b3d1e'), bento: mat('#f6f2e6'), okazu: mat('#e0a050'), book: mat('#3d6fb6') };
+  const mesh = (g, m, parent, cast = false) => {
+    const o = new THREE.Mesh(g, m);
+    o.castShadow = cast;
+    parent.add(o);
+    return o;
+  };
   function makeStudent(who) {
     const g = new THREE.Group();
     const torso = new THREE.Group();
     g.add(torso);
-    const b = capsule(0.19, 0.08, gakuran, torso);
-    b.position.y = 0.66;
-    b.scale.z = 0.75;
-    for (const y of [0.78, 0.66]) {
-      const btn = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 4), mat('#d9b36b'));
-      btn.position.set(0, y, 0.145);
-      torso.add(btn);
-    }
+    mesh(SG.body, gakuran, torso, true);
     const legs = new THREE.Group();
-    for (const x of [-0.08, 0.08]) {
-      const l = capsule(0.07, 0.28, gakuran, legs);
-      l.position.set(x, 0.24, 0);
-    }
+    mesh(SG.legs, gakuran, legs, true);
     g.add(legs);
-    const armsG = new THREE.Group();
-    const hands = [];
-    for (const x of [-1, 1]) {
-      const a = capsule(0.055, 0.18, gakuran, armsG);
-      a.position.set(x * 0.2, 0.72, 0.12);
-      a.rotation.x = 1.2;
-      const h = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), skin);
+    const hands = [-1, 1].map((x) => {
+      const h = mesh(SG.hand, skin, torso);
       h.position.set(x * 0.2, 0.75, 0.26);
-      armsG.add(h);
-      hands.push(h);
-    }
-    torso.add(armsG);
-    // 箸
-    const chop = new THREE.Group();
-    for (const dx of [-0.012, 0.012]) box(0.01, 0.01, 0.22, mat('#6b3d1e'), dx, 0, -0.1, chop, false);
-    hands[1].add(chop);
+      return h;
+    });
+    const chop = mesh(SG.chop, SM.chop, hands[1]); // 箸
     chop.visible = false;
     const head = makeFace(who, STUDENT_HEAD);
     head.position.y = 1.08;
     g.add(head);
     // 机の上の弁当と教科書（座っているあいだだけ）
     const props = new THREE.Group();
-    box(0.22, 0.05, 0.14, mat('#f6f2e6'), 0, 0.745, 0.42, props);
-    box(0.08, 0.051, 0.12, mat('#e0a050'), -0.06, 0.746, 0.42, props, false);
+    mesh(SG.bento, SM.bento, props);
+    mesh(SG.okazu, SM.okazu, props);
     const book = new THREE.Group();
     book.position.set(0, 0.72, 0.6);
-    box(0.34, 0.2, 0.02, mat('#3d6fb6'), 0, 0.1, 0, book);
+    mesh(SG.book, SM.book, book, true);
     props.add(book);
     scene.add(g, props);
     return { g, torso, legs, head, hands, chop, props, book };
@@ -642,6 +662,7 @@ export function createView(canvas, CFG) {
   return {
     seats,
     resize,
+    calls: () => renderer.info.render.calls,
     render,
     project,
     /** 先生の頭・クラスメイトの頭の画面上の位置 */

@@ -648,6 +648,10 @@ import { createView } from './scene3d.js';
       drawHint();
       drawHud();
     }
+    if (DEBUG) {
+      fps = lerp(fps, 1 / Math.max(lastDt, 0.001), 0.05);
+      text(`${fps.toFixed(0)}fps  描画${view.calls()}回`, W - 8, 62, 11, '#ff0', 700, 'right');
+    }
     if (cut) drawCut();
     if (banner && !cut) drawBanner(lastDt);
     if (mode === 'over') drawOver();
@@ -796,6 +800,8 @@ import { createView } from './scene3d.js';
   // ───────── 毎フレーム ─────────
   let last = performance.now();
   let lastDt = 0;
+  const DEBUG = new URLSearchParams(location.search).has('debug'); // ?debug=1 で fps と描画回数を表示
+  let fps = 60;
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;

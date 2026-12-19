@@ -46,7 +46,7 @@
       <div style="margin:10px 0 4px;font-weight:900">スマホ：ボタン長押し ／ PC：スペースかマウス長押し</div>
       <div style="margin-top:8px;font-weight:900">自分はだれ？</div>
       <div id="pick"></div>
-      <button class="btn" id="startBtn">スタート</button>
+      <button class="btn" id="startBtn" disabled>読み込み中…</button>
       <button class="btn gray" id="zukanBtn">図鑑</button>
     </div>
   </div>
@@ -73,6 +73,16 @@
   </div>
 
   <script src="./config.js"></script>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.171.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.171.0/examples/jsm/" } }
+  </script>
   <script type="module" src="./game.js"></script>
+  <script>
+    // 3Dの部品（Three.js）はネットから読み込む。読み込めないときは知らせる
+    setTimeout(() => {
+      const b = document.getElementById('startBtn');
+      if (b.textContent === '読み込み中…') b.textContent = '読み込めませんでした。通信を確かめて再読み込みしてください';
+    }, 20000);
+  </script>
 </body>
 </html>
