@@ -75,6 +75,17 @@ window.HAYABEN_CONFIG = {
     },
     // 「なんでいんの？」：びっくり登場で先生が飛び出した瞬間（フェイントでは流さない）
     nandeinno: { on: true, who: 'endo', file: './assets/voices/endo_nandeinno.mp3', line: 'なんでいんの？' },
+    // 「危ない！危ない！」：先生が振り向きそうなとき（予兆）と、見つからずに済んだとき（先生が黒板に戻るとき）
+    abunai: {
+      on: true,
+      file: './assets/voices/abunai.mp3',
+      line: '危ない！危ない！',
+      who: null, // しゃべる生徒の id。null なら、その回は席にいる生徒からランダムに1人（遠藤とプレイヤーは除く）
+      warnChance: 0.6, // 予兆のときに言う確率
+      safeChance: 0.5, // 見つからずに済んだときに言う確率
+      intervalMin: 4, // 一度言ったら、次はこの秒数以上あける（ほかのボイスとは重ならない）
+      intervalMax: 8,
+    },
   },
 
   // 後半の「宮田先生びっくり登場」

@@ -1,6 +1,6 @@
 // ミヤタカンタにバレずに早弁せよ（本体）
 // 教室・先生・クラスメイトは scene3d.js（Three.js）で3Dに描き、文字や演出はその上の 2D キャンバス（縦長 360×640 の座標）に重ねる
-import { createView } from './scene3d.js?v=20261219d';
+import { createView } from './scene3d.js?v=20261219e';
 (() => {
   'use strict';
   const CFG = window.HAYABEN_CONFIG;
@@ -114,7 +114,7 @@ import { createView } from './scene3d.js?v=20261219d';
   function loadVoices() {
     if (voicesLoading || !ac || !VC.enabled) return;
     voicesLoading = true;
-    for (const k of ['horakoiyo', 'nandeinno']) {
+    for (const k of ['horakoiyo', 'nandeinno', 'abunai']) {
       const v = VC[k];
       if (!v || !v.on) continue;
       fetch(v.file)
@@ -124,10 +124,14 @@ import { createView } from './scene3d.js?v=20261219d';
         .catch(() => console.warn(`ボイスが読み込めません：${v.file}`));
     }
   }
+  // ボイスが重ならないように、いま鳴っているボイスが終わる時刻を覚えておく
+  let voiceEnd = 0;
+  const voiceBusy = () => !!ac && ac.currentTime < voiceEnd + 0.15;
   /** ボイスを鳴らす。muffled：廊下から聞こえるこもった小さな声 */
   function voice(k, muffled = false) {
     const buf = voiceBuf[k];
-    if (!ac || !buf || !VC.enabled || !VC[k]?.on) return;
+    if (!ac || !buf || !VC.enabled || !VC[k]?.on) return false;
+    voiceEnd = Math.max(voiceEnd, ac.currentTime + buf.duration);
     const src = ac.createBufferSource();
     src.buffer = buf;
     const g = ac.createGain();
@@ -142,6 +146,29 @@ import { createView } from './scene3d.js?v=20261219d';
     }
     node.connect(g).connect(ac.destination);
     src.start();
+    return true;
+  }
+
+  // ───────── 「危ない！危ない！」：先生が振り向きそうなとき・見つからずに済んだとき ─────────
+  const AV = VC.abunai || { on: false };
+  let abunaiAt = 0; // この時刻までは言わない（言いすぎないように）
+  let abunaiWho = null; // しゃべる生徒（その回のあいだは同じ人）
+  function pickAbunaiWho() {
+    const ok = (n) => n.state === 'seated' && n.who.id !== HV.who;
+    if (AV.who) return npcs.find((n) => n.who.id === AV.who && n.state === 'seated') || null;
+    if (abunaiWho && ok(abunaiWho)) return abunaiWho;
+    const c = npcs.filter(ok);
+    abunaiWho = c.length ? c[Math.floor(Math.random() * c.length)] : null;
+    return abunaiWho;
+  }
+  /** kind：'warn'（振り向きそう）か 'safe'（見つからずに済んだ） */
+  function tryAbunai(kind) {
+    if (!VC.enabled || !AV.on || mode !== 'play' || cut || amb || time < abunaiAt || voiceBusy()) return;
+    if (Math.random() > (kind === 'warn' ? AV.warnChance ?? 0.6 : AV.safeChance ?? 0.5)) return;
+    const n = pickAbunaiWho();
+    if (!n || !voice('abunai')) return;
+    n.abunai = voiceBuf.abunai.duration;
+    abunaiAt = time + rand(AV.intervalMin ?? 4, AV.intervalMax ?? 8);
   }
   const unlockAudio = () => (audio(), loadVoices());
   window.addEventListener('pointerdown', unlockAudio);
@@ -226,6 +253,8 @@ import { createView } from './scene3d.js?v=20261219d';
     replaying = false;
     tauntAt = rand(HV.firstMin ?? 10, HV.firstMax ?? 20); // 最初の1回は必ずこのあいだに
     hallT = 0;
+    abunaiAt = 0;
+    abunaiWho = null;
     overT = 0;
     shake = 0;
     show('title', false);
@@ -293,6 +322,7 @@ import { createView } from './scene3d.js?v=20261219d';
     const T = teacher;
     for (const n of npcs) {
       if (n.taunt > 0) n.taunt -= dt;
+      if (n.abunai > 0) n.abunai -= dt;
       if (n.surprise > 0) n.surprise -= dt;
       if (n.state === 'leaving') {
         n.walk += dt / 4.5; // 教壇の前を通って出ていく
@@ -388,6 +418,7 @@ import { createView } from './scene3d.js?v=20261219d';
           T.twitch = 1;
           setState('warn', warnDur());
           sfx.warn();
+          tryAbunai('warn');
         }
         break;
       case 'warn': // 予兆：チョークが止まる・肩がピクッ・「……ん？」
@@ -407,7 +438,10 @@ import { createView } from './scene3d.js?v=20261219d';
         break;
       case 'watching': // こっちを見ている：食べたらアウト
         if (exposed()) return gameOver();
-        if (T.t >= T.dur) setState('returning', turnDur());
+        if (T.t >= T.dur) {
+          setState('returning', turnDur());
+          tryAbunai('safe'); // 見つからずに済んだ
+        }
         break;
       case 'leaving': // ドアまで歩いて出ていく（安全）
         if (T.t >= T.dur) setState('away', rand(SP.awayMin, SP.awayMax));
@@ -540,7 +574,7 @@ import { createView } from './scene3d.js?v=20261219d';
     hallT = Math.max(0, hallT - dt);
     if (!VC.enabled || !HV.on || !me || me.id === HV.who || time < tauntAt) return;
     const T = teacher;
-    if (amb || cut || T.state !== 'writing' || T.dur - T.t < 1.3) return; // 言い終わる前に先生が動かないときだけ
+    if (amb || cut || T.state !== 'writing' || T.dur - T.t < 1.3 || voiceBusy()) return; // 言い終わる前に先生が動かないときだけ（ほかのボイスと重ねない）
     const n = npcs.find((x) => x.who.id === HV.who);
     if (!n || n.state === 'leaving' || n.state === 'peek') return;
     tauntAt = time + rand(HV.intervalMin, HV.intervalMax);
@@ -746,9 +780,10 @@ import { createView } from './scene3d.js?v=20261219d';
     }
     // 遠藤：挑発の吹き出し・驚き
     for (const n of npcs) {
-      if (!(n.taunt > 0) && !(n.surprise > 0)) continue;
+      if (!(n.taunt > 0) && !(n.surprise > 0) && !(n.abunai > 0)) continue;
       const h = view.npcHead(n);
       if (!h) continue;
+      if (n.abunai > 0) bubble(clamp(h.x + 40, 110, W - 110), h.y - 58, `${n.who.name}「${AV.line || '危ない！危ない！'}」`);
       if (n.taunt > 0) bubble(clamp(h.x + 40, 80, W - 80), h.y - 58, HV.line || 'ほらこいよ');
       if (n.surprise > 0) {
         text('！', h.x + 30, h.y - 50, 34, '#e8273c');
