@@ -1,7 +1,7 @@
 // ミヤタカンタにバレずに早弁せよ（本体）
 // 教室・先生・クラスメイトは scene3d.js（Three.js）で3Dに描き、文字や演出はその上の 2D キャンバス（縦長 360×640 の座標）に重ねる
-import { createView } from './scene3d.js?v=20261219k';
-import { createBoss } from './boss.js?v=20261219k';
+import { createView } from './scene3d.js?v=20261219l';
+import { createBoss } from './boss.js?v=20261219l';
 (() => {
   'use strict';
   const CFG = window.HAYABEN_CONFIG;
@@ -262,7 +262,7 @@ import { createBoss } from './boss.js?v=20261219k';
   /** 終盤にどれだけ近いか（0〜1）。怒りでも早まる */
   const late = () => clamp(time / D.lateAt + anger * 0.5, 0, 1);
   const writeDur = () => rand(lerp(D.writeMin, D.writeMinLate, late()), lerp(D.writeMax, D.writeMaxLate, late()));
-  const warnDur = () => rand(D.warnMin, Math.max(D.warnMin, lerp(D.warnMax, D.warnMin + 0.1, late())));
+  const warnDur = () => rand(D.warnMin, Math.max(D.warnMin, lerp(D.warnMax, D.warnMin + 0.1, late()))) * (skillOn('hirashima') ? SK.list.hirashima.warnMul ?? 2 : 1);
   const turnDur = () => D.turnTime * (1 - anger * 0.35);
   const feintProb = () => lerp(D.feintStart, D.feintLate, late());
 
@@ -295,7 +295,9 @@ import { createBoss } from './boss.js?v=20261219k';
     abunaiWho = null;
     overT = 0;
     shake = 0;
-    Object.assign(skill, { gauge: URLP.get('skill') === 'full' ? 1 : 0, t: 0, cut: 0, flash: 0 }); // ?skill=full で満タンから
+    Object.assign(skill, { gauge: URLP.get('skill') === 'full' ? 1 : 0, t: 0, cut: 0, flash: 0, shield: 0, grace: 0, freeze: 0, plate: null }); // ?skill=full で満タンから
+    skillFx = [];
+    overRetort = '';
     stagePhase = 'class';
     stageIntro = null;
     tp = null;
@@ -339,9 +341,11 @@ import { createBoss } from './boss.js?v=20261219k';
       save('hayaben.ambush', [...ambZukan]);
       newUnlocks.push(`先生「${SP.kinds[kind].title}」`);
     }
+    overRetort = skill.t > 0 && mySkill() ? `${me.name}「${mySkill().overLine}」` : '';
     sfx.turn();
     sfx.shout();
   }
+  let overRetort = '';
 
   // ───────── クラスメイト ─────────
   // 席の位置は 3D の教室（scene3d.js）が決める
@@ -421,6 +425,13 @@ import { createBoss } from './boss.js?v=20261219k';
   function catchNpc(who = null) {
     const due = who || npcs.filter((n) => n.state === 'seated' && time >= n.exitAt).sort((a, b) => a.exitAt - b.exitAt)[0];
     if (!due || cut) return;
+    if (skillOn('yusuke')) return; // 集団授業中は全員セーフ
+    if (due.saved) {
+      due.saved = false;
+      due.exitAt = time + 15;
+      fx(`${due.who.name}は個別指導でセーフ！`);
+      return;
+    }
     cut = { npc: due, t: 0 };
     player.holding = false;
     sfx.caught();
@@ -499,12 +510,12 @@ import { createBoss } from './boss.js?v=20261219k';
         if (T.t >= T.dur) {
           T.face = 1;
           setState('watching', rand(D.watchMin, D.watchMax));
-          if (exposed()) return gameOver();
+          if (exposed()) return detected(null);
           catchNpc();
         }
         break;
       case 'watching': // こっちを見ている：食べたらアウト
-        if (exposed()) return gameOver();
+        if (exposed()) return detected(null);
         if (T.t >= T.dur) {
           setState('returning', turnDur());
           tryAbunai('safe'); // 見つからずに済んだ
@@ -518,6 +529,8 @@ import { createBoss } from './boss.js?v=20261219k';
         break;
       case 'patrol':
         updatePatrol(dt);
+        break;
+      case 'window': // バイクの音で窓を見に行っている（安全）
         break;
       case 'returning':
         T.face = 1 - clamp(T.t / T.dur, 0, 1);
@@ -645,14 +658,14 @@ import { createBoss } from './boss.js?v=20261219k';
       A.phase = 'stay';
       A.dur = SP.stay;
       if (replaying) return;
-      if (exposed()) return gameOver(A.kind);
+      if (exposed()) return detected(A.kind);
       catchNpc();
     } else if (A.phase === 'stay') {
       if (replaying) {
         if (A.t > 0.7) replayOver(A.kind);
         return;
       }
-      if (exposed()) return gameOver(A.kind);
+      if (exposed()) return detected(A.kind);
       if (A.t < A.dur) return;
       // 後半は2か所から続けて現れることも
       if (time >= SP.doubleFrom && trip && trip.count < 1 && Math.random() < lerp(SP.doubleChance, SP.doubleChanceLate ?? SP.doubleChance, spHard())) {
@@ -742,13 +755,13 @@ import { createBoss } from './boss.js?v=20261219k';
     setState('patrol', 999);
   }
   /** 先生の動きの速さ（スキルでスローになる） */
-  const slowMul = () => 1;
+  const slowMul = () => (skillOn('yuta') ? SK.list.yuta.slow ?? 0.4 : 1);
   /** 見回りの視界の倍率（スキルで狭くなる） */
-  const fanMul = () => 1;
+  const fanMul = () => (skillOn('hirashima') ? SK.list.hirashima.fanMul ?? 0.6 : 1);
   function updatePatrol(dt) {
     const p = pat;
     const k = patK();
-    const sm = slowMul();
+    const sm = 1; // スローは updateTeacher に渡す時間で効かせている
     const spd = lerp(PT.walkSpeed, PT.lateWalkSpeed, k) * sm;
     // 道順：着いたら次の交差点へ（来た道はなるべく戻らない。少しだけ自分の席のほうへ寄りやすい）
     if (!p.path.length) {
@@ -816,7 +829,7 @@ import { createBoss } from './boss.js?v=20261219k';
     const len = lerp(PT.fanLength, PT.lateFanLength, k) * fanMul();
     const f = makeFan(p.x, p.z, p.look, half, len);
     fans = [f];
-    seenNow = inFan(f, SEAT_ME.x, SEAT_ME.z);
+    seenNow = inFan(f, SEAT_ME.x, SEAT_ME.z, bigMargin());
     nearNow = !seenNow && inFan(f, SEAT_ME.x, SEAT_ME.z, PT.warnDist ?? 1);
     f.warn = nearNow;
     f.hit = seenNow;
@@ -832,6 +845,16 @@ import { createBoss } from './boss.js?v=20261219k';
   }
   /** 見つかった（スキルで1回かわせるときはかわす） */
   function detected(kind) {
+    if (skill.grace > 0 || skill.freeze > 0) return; // かわした直後・流れ星に見とれている間
+    if (skill.shield > 0 && skill.t > 0) {
+      skill.shield--;
+      skill.grace = 1.6;
+      say(mySkill().dodgeLine || '……ん？気のせいか', 2);
+      fx('セーフ！', W / 2, 380);
+      sfx.feint();
+      if (tp) tp.sus = Math.min(tp.sus, 0.5);
+      return;
+    }
     gameOver(kind);
   }
   /** 先生のひとこと（吹き出し） */
@@ -924,8 +947,13 @@ import { createBoss } from './boss.js?v=20261219k';
     fans = [];
     seenNow = false;
     nearNow = false;
+    const frozen = skill.freeze > 0; // 流れ星に見とれて止まる
     for (const c of tp.clones) {
       c.spawn = Math.min(1, c.spawn + dt * 2.5);
+      if (frozen) {
+        if (c.spawn >= 1) fans.push(makeFan(c.x, c.z, c.look, ((TP.fanAngle ?? 60) / 2) * DEG * fanMul(), (TP.fanLength ?? 3.5) * fanMul(), OBS));
+        continue;
+      }
       if (c.found > 0) c.found -= dt;
       if (c.chase > 0) {
         c.chase -= dt;
@@ -957,7 +985,7 @@ import { createBoss } from './boss.js?v=20261219k';
       }
       if (c.spawn < 1) continue;
       const f = makeFan(c.x, c.z, c.look, ((TP.fanAngle ?? 60) / 2) * DEG * fanMul(), (TP.fanLength ?? 3.5) * fanMul(), OBS);
-      f.hit = inFan(f, tp.x, tp.z);
+      f.hit = inFan(f, tp.x, tp.z, bigMargin());
       f.warn = !f.hit && inFan(f, tp.x, tp.z, PT.warnDist ?? 1);
       if (f.hit) ((seenNow = true), (tp.focus = c));
       if (f.warn) nearNow = true;
@@ -968,7 +996,7 @@ import { createBoss } from './boss.js?v=20261219k';
       }
     }
     if (seenNow && exposed()) return detected('tpsSeen');
-    tp.sus = clamp(tp.sus + (seenNow ? TP.susUp ?? 0.7 : -(TP.susDown ?? 0.4)) * dt, 0, 1);
+    tp.sus = clamp(tp.sus + (seenNow && !skillOn('okada') ? TP.susUp ?? 0.7 : -(TP.susDown ?? 0.4)) * dt, 0, 1);
     if (tp.sus >= 1) {
       tp.focus = tp.focus || tp.clones[0];
       return detected('tpsSus');
@@ -998,7 +1026,7 @@ import { createBoss } from './boss.js?v=20261219k';
     c.walkAng = lerpAng(c.walkAng, Math.atan2(dx, dz), Math.min(1, dt * 8));
   }
   /** TPS の移動の速さの倍率（藤田のバイク） */
-  const tpsSpeedMul = () => 1;
+  const tpsSpeedMul = () => (skillOn('fujita') ? SK.list.fujita.tpsSpeed ?? 2.2 : 1);
   // ───────── ラスボス戦（boss.js）とエンディング ─────────
   const BC = CFG.boss;
   let vanish = 0; // 分身が煙のように消えていく
@@ -1144,7 +1172,7 @@ import { createBoss } from './boss.js?v=20261219k';
     if (P.holding) {
       P.cover = Math.max(0, P.cover - dt / 0.08); // 教科書を倒す
       if (P.cover <= 0) {
-        P.eat += dt * D.eatSpeed;
+        P.eat += dt * D.eatSpeed * eatMul();
         addGauge(dt * D.eatSpeed * (SK.gaugePerBento ?? 0.6));
         const before = Math.floor(P.chew * 4);
         P.chew += dt;
@@ -1230,7 +1258,7 @@ import { createBoss } from './boss.js?v=20261219k';
   const skill = { gauge: 0, t: 0, cut: 0, flash: 0 }; // t：効果の残り秒、cut：カットインの残り秒
   const mySkill = () => (SK.enabled && me && SK.list[me.id]) || null;
   const skillOn = (id) => skill.t > 0 && me && me.id === id; // その人のスキルが発動中か
-  const skillReady = () => !!mySkill() && skill.gauge >= 1 && skill.t <= 0 && skill.cut <= 0;
+  const skillReady = () => !!mySkill() && skill.gauge >= 1 && skill.t <= 0 && skill.cut <= 0 && !stageIntro && (stagePhase !== 'boss' || boss.phase() === 'fight'); // 登場演出の間は使えない
   function addGauge(v) {
     if (!mySkill() || skill.t > 0 || skill.cut > 0) return;
     const was = skill.gauge;
@@ -1249,8 +1277,128 @@ import { createBoss } from './boss.js?v=20261219k';
     skill.t = S.duration;
     onSkillStart(me.id, S);
   }
-  // スキルの中身は段階6で入れる（ここでは土台だけ）
-  function onSkillStart() {}
+  // ───────── スキルの中身（どのモードでも効く。［STG］の分は boss.js） ─────────
+  let skillFx = []; // 画面に出すひとこと { text, x, y, t }
+  const fx = (text, x = W / 2, y = 300) => skillFx.push({ text, x, y, t: 1.4 });
+  /** 食べ進める（弁当1個を超えたら完食の数に入れる） */
+  function addEat(v) {
+    player.eat += v;
+    while (player.eat >= 1) {
+      player.eat -= 1;
+      player.count++;
+      sfx.done();
+    }
+  }
+  /** 食べる速さの倍率 */
+  function eatMul() {
+    if (!me) return 1;
+    const L = SK.list;
+    let m = 1;
+    if (me.id === 'hoshino') m *= skillOn('hoshino') ? L.hoshino.eatMul ?? 3 : 1 + Math.min(player.count, 8) * 0.08; // 食べるほど大きく・速く
+    if (skillOn('yuta')) m *= L.yuta.eatMul ?? 1.5;
+    if (skillOn('kano')) m *= L.kano.eatMul ?? 1.8;
+    if (skillOn('komiya')) m *= L.komiya.eatMul ?? 2.2;
+    if (skillOn('yusuke')) m *= 1 + (L.yusuke.eatPerPerson ?? 0.15) * npcs.filter((n) => n.state === 'seated').length;
+    return m;
+  }
+  /** 星野は食べるほど体が大きくなり、視界に入りやすい（見回り・TPS の判定を広げる m） */
+  const bigMargin = () => (me && me.id === 'hoshino' ? (skillOn('hoshino') ? 0.6 : Math.min(player.count, 8) * 0.05) : 0);
+  function onSkillStart(id, S) {
+    skill.shield = id === 'satake' || id === 'okada' ? 1 : 0; // 1回だけ見つかってもセーフ
+    skill.plateT = 0.4;
+    skill.plate = null;
+    skill.combo = 0;
+    skill.comboT = 0;
+    if (stagePhase === 'boss') return boss.skillStart(id);
+    if (id === 'satake') {
+      addEat(S.boost ?? 0.5); // 軍艦1個で大きく食べ進む
+      fx('へいお待ち！', W / 2, 420);
+    }
+    if (id === 'kano') {
+      // 近くのクラスメイト1人を指導：次に捕まるはずの1回を回避
+      const n = npcs.filter((n) => n.state === 'seated' && !n.saved).sort((a, b) => Math.hypot(a.seat.x, a.seat.z) - Math.hypot(b.seat.x, b.seat.z))[0];
+      if (n) ((n.saved = true), fx(`${n.who.name}を個別指導！`));
+    }
+    if (id === 'yusuke') fx('早弁の解き方、教えます！');
+    if (id === 'fujita') {
+      fx('ブォンブォン！', 80, 220);
+      sfx.rumble();
+      addEat(1); // バイク便で弁当が届く
+      fx('バイク便！', W / 2, 420);
+      if (stagePhase === 'class') {
+        // 先生が窓を見に行く（その間は安全）
+        amb = amb2 = null;
+        trip = null;
+        pat = null;
+        fans = [];
+        teacher.face = 0;
+        setState('window', S.duration);
+        say('ん？なんだ、うるさいな', 1.6);
+      }
+    }
+    if (id === 'miyazato') fx('ようこそ中華街へ！');
+    if (id === 'hoshino') fx('爆食い！', W / 2, 420);
+    if (id === 'hirashima') fx('…………', W / 2, 260);
+  }
+  function onSkillEnd(id) {
+    if (stagePhase === 'boss') return boss.skillEnd(id);
+    if (id === 'hoshino') {
+      // 流れ星：先生（分身）が「おっ」と見とれて数秒止まる
+      skill.freeze = SK.list.hoshino.starStop ?? 3;
+      say(SK.list.hoshino.dodgeLine || 'おっ……流れ星', 2);
+      sfx.secret();
+    }
+    if (id === 'fujita' && teacher.state === 'window') {
+      teacherX = 0;
+      setState('writing', writeDur());
+    }
+  }
+  /** 発動中に毎フレーム */
+  function tickSkill(dt) {
+    for (const f of skillFx) f.t -= dt;
+    skillFx = skillFx.filter((f) => f.t > 0);
+    skill.grace = Math.max(0, (skill.grace || 0) - dt);
+    skill.freeze = Math.max(0, (skill.freeze || 0) - dt);
+    const was = skill.t;
+    skill.t = Math.max(0, skill.t - dt);
+    if (was > 0 && skill.t <= 0) onSkillEnd(me.id);
+    if (skill.t <= 0 || stagePhase === 'boss') return;
+    const S = mySkill();
+    if (skillOn('endo')) {
+      // ミニ回転レーン：「ピンポーン」で注文 → 皿が流れてきて、手元に来た瞬間に長押しで1皿ぶん
+      skill.plateT -= dt;
+      if (skill.plateT <= 0 && !skill.plate) {
+        skill.plate = { t: 0 };
+        sfx.done();
+        fx('ピンポーン♪', W - 70, 470);
+      }
+      if (skill.plate) {
+        skill.plate.t += dt;
+        const p = skill.plate.t;
+        if (p > 0.55 && p < 0.85 && player.holding) {
+          addEat(S.plate ?? 0.3);
+          fx('1皿ゲット！', W / 2, 470);
+          skill.plate = null;
+          skill.plateT = S.plateEvery ?? 1.2;
+        } else if (p > 1.4) {
+          skill.plate = null;
+          skill.plateT = S.plateEvery ?? 1.2;
+        }
+      }
+    }
+    if (skillOn('miyazato')) {
+      // 続けて食べるとコンボ
+      if (player.holding) {
+        skill.comboT += dt;
+        if (skill.comboT >= (S.comboEvery ?? 0.8)) {
+          skill.comboT = 0;
+          skill.combo++;
+          addEat(S.comboBonus ?? 0.08);
+          fx(`${['肉まん', '小籠包', '餃子', 'ごま団子'][skill.combo % 4]}！コンボ×${skill.combo}`, W / 2, 440);
+        }
+      } else skill.combo = 0;
+    }
+  }
 
   // ───────── 描画のための小道具 ─────────
   function rr(x, y, w, h, r, fill) {
@@ -1374,7 +1522,7 @@ import { createBoss } from './boss.js?v=20261219k';
         chalk: T.chalk,
         present: stagePhase === 'boss' || mode === 'replayEnd' ? boss.phase() === 'ending' || (boss.phase() === 'intro' && boss.introT() < boss.T_REVEAL) : !(amb || T.state === 'away'),
         leave: T.state === 'leaving' ? T.t / T.dur : 0,
-        pos: pat ? { x: pat.x, z: pat.z, look: cut || mode === 'over' ? Math.atan2(-pat.x, 1.3 - pat.z) : pat.look } : null, // 見回り中（捕まえるときはこっちを向く）
+        pos: T.state === 'window' ? { x: lerp(teacherX, -3.3, clamp(T.t / 0.8, 0, 1)), z: lerp(TEACHER_Z, -2.6, clamp(T.t / 0.8, 0, 1)), look: -Math.PI / 2 } : pat ? { x: pat.x, z: pat.z, look: cut || mode === 'over' ? Math.atan2(-pat.x, 1.3 - pat.z) : pat.look } : null, // 見回り中（捕まえるときはこっちを向く）
       },
       fans: cut || mode !== 'play' ? [] : fans, // 寄りの場面では消す
       amb,
@@ -1638,6 +1786,56 @@ import { createBoss } from './boss.js?v=20261219k';
   }
 
   /** スキル：ボタン（ゲージの輪・満タンで光る）と、発動中の残り時間 */
+  /** スキル発動中の見た目（教室・TPS。ボス戦は boss.js） */
+  function drawSkillFx() {
+    const now = performance.now() / 1000;
+    if (stagePhase !== 'boss' && skill.t > 0) {
+      if (skillOn('yuta')) {
+        // 色あせて zzz
+        ctx.fillStyle = 'rgba(190,180,160,0.35)';
+        ctx.fillRect(0, 0, W, H);
+        for (let i = 0; i < 3; i++) text('z', 250 + i * 18, 420 - ((now * 30 + i * 22) % 70), 14 + i * 5, 'rgba(80,80,120,0.8)');
+      }
+      if (skillOn('okada')) {
+        ctx.fillStyle = 'rgba(200,220,255,0.18)';
+        ctx.fillRect(0, 0, W, H);
+        text('気配ゼロ', W / 2, 600, 13, 'rgba(60,80,120,0.7)');
+      }
+      if (skillOn('hirashima')) {
+        const g = ctx.createRadialGradient(W / 2, H / 2, 120, W / 2, H / 2, 420);
+        g.addColorStop(0, 'rgba(0,0,0,0)');
+        g.addColorStop(1, 'rgba(20,0,40,0.55)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+      }
+      if (skillOn('miyazato')) for (let i = 0; i < 5; i++) text('🏮', 36 + i * 72, 80 + Math.sin(now * 3 + i) * 4, 26, '#fff');
+      if (skillOn('hoshino')) for (let i = 0; i < 6; i++) text('✦', (i * 67 + now * 20) % W, 90 + ((i * 53) % 120), 12, 'rgba(255,240,150,0.9)');
+      if (skillOn('komiya') && stagePhase === 'class') {
+        // 先生が振り向くまで「あと○秒」
+        const T = teacher;
+        const left = T.state === 'writing' ? T.dur - T.t : T.state === 'warn' ? 0 : null;
+        if (left !== null) {
+          rr(W / 2 - 70, 96, 140, 34, 10, left < 1.2 ? '#c0392b' : 'rgba(0,0,0,0.65)');
+          text(`振り向くまで あと${Math.max(0, left).toFixed(1)}秒`, W / 2, 113, 13, '#fff');
+        }
+      }
+      if (skillOn('endo')) {
+        // ミニ回転レーン：皿が右から流れ、枠に来た瞬間に長押し
+        rr(0, 450, W, 40, 0, '#ffffff');
+        rr(0, 452, W, 36, 0, '#7a3b16');
+        rr(W / 2 - 26, 452, 52, 36, 6, 'rgba(255,220,120,0.35)');
+        if (skill.plate) {
+          const x = W + 30 - (skill.plate.t / 1.4) * (W + 60);
+          text('🍣', x, 470, 24, '#fff');
+        }
+      }
+    }
+    for (const f of skillFx) {
+      ctx.globalAlpha = Math.min(1, f.t * 2);
+      text(f.text, f.x, f.y - (1.4 - f.t) * 30, 18, '#ffe08a');
+    }
+    ctx.globalAlpha = 1;
+  }
   function drawSkillUi() {
     const S = mySkill();
     if (!S) return;
@@ -1724,6 +1922,12 @@ import { createBoss } from './boss.js?v=20261219k';
       const w = Math.min(W - 20, ctx.measureText(angryLine).width + 30);
       rr(W / 2 - w / 2, 62, w, 56, 16, '#fff');
       text(angryLine, W / 2, 90, Math.min(22, (22 * (W - 50)) / ctx.measureText(angryLine).width), '#c0392b');
+      if (overRetort && overT > 0.8) {
+        ctx.font = '900 16px sans-serif';
+        const w2 = Math.min(W - 30, ctx.measureText(overRetort).width + 26);
+        rr(W / 2 - w2 / 2, 128, w2, 40, 12, '#fff3c4');
+        text(overRetort, W / 2, 148, Math.min(16, (16 * (W - 56)) / ctx.measureText(overRetort).width), '#5c3a00');
+      }
     }
   }
 
@@ -1748,7 +1952,7 @@ import { createBoss } from './boss.js?v=20261219k';
       fps = lerp(fps, 1 / Math.max(lastDt, 0.001), 0.05);
       text(`${fps.toFixed(0)}fps  描画${view.calls()}回`, W - 8, 62, 11, '#ff0', 700, 'right');
     }
-    if (mode === 'play' && !cut) drawSkillUi();
+    if (mode === 'play' && !cut) (drawSkillFx(), drawSkillUi());
     if (cut) drawCut();
     if (banner && !cut) drawBanner(lastDt);
     if (skill.cut > 0) drawCutin();
@@ -2035,21 +2239,21 @@ import { createBoss } from './boss.js?v=20261219k';
       if (stageIntro && stageIntro.kind === 'tps') updateTpsIntro(dt);
       else if (stagePhase === 'tps') {
         time += dt;
-        skill.t = Math.max(0, skill.t - dt);
+        tickSkill(dt);
         updateTps(dt);
         updatePlayer(dt);
         updateNpcs(dt);
       } else if (stagePhase === 'boss') {
-        skill.t = Math.max(0, skill.t - dt);
+        tickSkill(dt);
         if (vanish > 0) vanish = Math.max(0, vanish - dt * 1.2);
         boss.update(dt);
         if (replaying && boss.phase() === 'fight') showZukan(); // 図鑑から見直し：登場が終わったら戻る
       } else if (stagePhase === 'class') {
         time += dt;
         player.holding = holdInput();
-        skill.t = Math.max(0, skill.t - dt);
+        tickSkill(dt);
         updatePlayer(dt);
-        updateTeacher(dt);
+        if (skill.freeze <= 0) updateTeacher(dt * slowMul()); // ゆうたさん：先生の動きが全部スロー。星野：流れ星で止まる
         updateNpcs(dt);
         updateTaunt(dt);
         checkStage();
