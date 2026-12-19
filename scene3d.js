@@ -744,7 +744,7 @@ export function createView(canvas, CFG) {
     let fov = FOV;
     const c = s.cam;
     // 先生がこっちを向くと、目が先生に吸い寄せられる（全身が画面に大きく入るくらいにズーム）
-    if (c.mode === 'play' && ease > 0 && T.present) {
+    if (c.mode === 'play' && ease > 0 && T.present && !c.noZoom) {
       const mid = teacher.localToWorld(new THREE.Vector3(0, BODY_H * 0.55, 0));
       const zoomFov = (2 * Math.atan((BODY_H * 0.72) / camPos.distanceTo(mid)) * 180) / Math.PI;
       fov = lerp(FOV, zoomFov, ease);
@@ -758,7 +758,13 @@ export function createView(canvas, CFG) {
       wantLook.lerp(both ? ambFocus.clone().lerp(ambFocus2, 0.5) : ambFocus, k * 0.9);
       fov = lerp(FOV, FOV * (both ? 0.95 : 0.62), k); // 目をこらす
     }
-    if (c.mode === 'tps') {
+    if (c.mode === 'top') {
+      // ラスボス戦：教室を真上から見下ろす（画面の上が黒板）
+      want.set(0, 9.5, -2.3);
+      wantLook.set(0, 0, -2.35);
+      fov = 62;
+    }
+        if (c.mode === 'tps') {
       // 背中越し：プレイヤーの後ろ上から、教室の前のほうを見る
       const P = c.target;
       want.lerp(new THREE.Vector3(P.x, 3.0, P.z + 3.0), c.k);
@@ -777,7 +783,7 @@ export function createView(canvas, CFG) {
       want.lerp(close, k);
       wantLook.lerp(target.clone().setY(target.y - (c.mode === 'teacher' ? (ambMesh ? 0 : FACE_SIZE * 0.6) : lerp(0.3, 0.55, c.wide || 0))), k);
     }
-    const sp = c.snap || (c.mode === 'play' && ease > 0 && T.present) ? 1 : 1 - Math.exp(-s.dt * (c.mode === 'play' ? 10 : 14));
+    const sp = c.snap || (c.mode === 'play' && ease > 0 && T.present && !c.noZoom) ? 1 : 1 - Math.exp(-s.dt * (c.mode === 'play' ? 10 : 14));
     camPos.lerp(want, sp);
     camLook.lerp(wantLook, sp);
     camera.position.copy(camPos);

@@ -1,6 +1,7 @@
 // ミヤタカンタにバレずに早弁せよ（本体）
 // 教室・先生・クラスメイトは scene3d.js（Three.js）で3Dに描き、文字や演出はその上の 2D キャンバス（縦長 360×640 の座標）に重ねる
-import { createView } from './scene3d.js?v=20261219j';
+import { createView } from './scene3d.js?v=20261219k';
+import { createBoss } from './boss.js?v=20261219k';
 (() => {
   'use strict';
   const CFG = window.HAYABEN_CONFIG;
@@ -112,6 +113,7 @@ import { createView } from './scene3d.js?v=20261219j';
     step: (v = 1) => tone('sine', 120, 55, 0.3 * v, 0.09), // 足音
     skill: () => (noise(0.2, 0.35, 1500), [660, 880, 1320].forEach((f, i) => tone('square', f, f * 1.5, 0.1, 0.12, i * 0.07))), // カットイン
     ready: () => tone('triangle', 1200, 1800, 0.08, 0.15), // スキルゲージ満タン
+    graze: () => tone('sine', 1800, 2400, 0.035, 0.04), // グレイズ
     bang: () => (tone('square', 85, 35, 0.3, 0.35), noise(0.3, 0.3, 150)), // バーン！
     glass: () => {
       noise(0.4, 0.8, 2500);
@@ -297,6 +299,7 @@ import { createView } from './scene3d.js?v=20261219j';
     stagePhase = 'class';
     stageIntro = null;
     tp = null;
+    vanish = 0;
     pat = null;
     fans = [];
     patrolStarted = false;
@@ -312,6 +315,7 @@ import { createView } from './scene3d.js?v=20261219j';
       // 飛ばした段階のバナーは出さない
       if (time > SP.startAt + 1) stageBanners.add('surprise');
       if (time > ST.patrolAt + 1) stageBanners.add('patrol');
+      if (URLP.get('stage') === 'boss') startBossIntro();
       for (const n of npcs) if (n.exitAt < time) n.state = 'gone';
       setState('writing', 0.5);
     }
@@ -995,10 +999,105 @@ import { createView } from './scene3d.js?v=20261219j';
   }
   /** TPS の移動の速さの倍率（藤田のバイク） */
   const tpsSpeedMul = () => 1;
+  // ───────── ラスボス戦（boss.js）とエンディング ─────────
+  const BC = CFG.boss;
+  let vanish = 0; // 分身が煙のように消えていく
+  let clearRec = load('hayaben.clear', null); // クリア記録 { clearTime, total, graze, lives, count, clears }
+  let special = new Set(load('hayaben.special', [])); // 図鑑：ラスボス撃破・エンディング
+  const boss = createBoss({
+    CFG,
+    W,
+    H,
+    text: (...a) => text(...a),
+    rr: (...a) => rr(...a),
+    circle: (...a) => circle(...a),
+    drawFace: (...a) => drawFace(...a),
+    bubble: (...a) => bubble(...a),
+    sfx,
+    voice: (k) => voice(k),
+    voiceBusy: () => voiceBusy(),
+    abunai: () => !voiceBusy() && voice('abunai'),
+    shake: (v) => (shake = Math.max(shake, v)),
+    me: () => me,
+    skillOn: (id) => skillOn(id),
+    addGauge: (v) => addGauge(v),
+    buttons: () => uiButtons(),
+    input: {
+      move: () => moveInput(),
+      focus: () => focusInput(),
+      drag: () => {
+        const d = { x: dragDX, y: dragDY };
+        dragDX = dragDY = 0;
+        return d;
+      },
+    },
+    win: () => unlockSpecial('boss', 'ラスボス撃破'),
+    onLose: (st) => bossResult(false, st),
+    onEnding: () => {
+      // みんな席に戻って弁当（退出した人も）
+      for (const n of npcs) ((n.state = 'seated'), (n.hide = 0), (n.eating = true), (n.exitAt = 1e9));
+      teacher.face = 1;
+      setState('watching', 9999);
+      sfx.secret();
+    },
+    onEndingDone: (st) => {
+      unlockSpecial('ending', 'エンディング');
+      if (st.replay) return showZukan();
+      bossResult(true, st);
+    },
+  });
+  function unlockSpecial(k, name) {
+    if (special.has(k)) return;
+    special.add(k);
+    save('hayaben.special', [...special]);
+    newUnlocks.push(name);
+  }
   function startBossIntro() {
-    // 段階5で入れる
-    stagePhase = 'ending';
-    banner = { text: 'ラスボス戦は準備中', sub: '', t: 0 };
+    stagePhase = 'boss';
+    player.holding = false;
+    fans = [];
+    vanish = 1;
+    if (tp) for (const c of tp.clones) c.found = 0;
+    // 仲間：その回に退出させられた生徒（?allies=人数 で決めることもできる）
+    let allies = npcs.filter((n) => n.state !== 'seated').map((n) => n.who);
+    const q = URLP.get('allies');
+    if (q !== null) allies = npcs.map((n) => n.who).slice(0, clamp(parseInt(q, 10) || 0, 0, 10));
+    for (const n of npcs) if (allies.includes(n.who)) n.state = 'gone';
+    teacher.face = 1;
+    teacherX = 0;
+    setState('watching', 9999);
+    boss.start(allies);
+    sfx.banner();
+  }
+  function bossBomb() {
+    if (mode === 'play' && stagePhase === 'boss') boss.bomb();
+  }
+  function bossResult(win, st) {
+    mode = 'over';
+    overT = 99;
+    resultShown = true;
+    const total = time + st.clearTime;
+    let rec = '';
+    if (win) {
+      const prev = clearRec;
+      clearRec = {
+        clearTime: Math.min(prev?.clearTime ?? 1e9, st.clearTime),
+        total: Math.min(prev?.total ?? 1e9, total),
+        graze: Math.max(prev?.graze ?? 0, st.graze),
+        lives: Math.max(prev?.lives ?? 0, st.lives),
+        count: Math.max(prev?.count ?? 0, player.count),
+        clears: (prev?.clears ?? 0) + 1,
+      };
+      save('hayaben.clear', clearRec);
+      rec = `<div class="sub" style="margin-top:4px">クリア記録：最速 ${clearRec.clearTime.toFixed(1)}秒 ／ グレイズ最多 ${clearRec.graze} ／ クリア ${clearRec.clears}回</div>`;
+    }
+    $('resTitle').textContent = win ? '🎉 クリア！' : 'ラスボスに敗北…';
+    $('resBody').innerHTML = `${win ? '<div class="newbest">ラスボス撃破！</div>' : ''}
+      <div style="font-size:26px;font-weight:900;margin:2px 0">${win ? 'クリアタイム' : 'ボス戦'} ${st.clearTime.toFixed(1)}秒</div>
+      <div>完食した弁当：<b>${player.count}個</b> ／ グレイズ：<b>${st.graze}</b> ／ 残りライフ：<b>${Math.max(0, st.lives)}</b></div>
+      <div class="sub">ここまでの合計 ${total.toFixed(1)}秒</div>
+      ${newUnlocks.length ? `<div style="margin-top:4px;font-weight:900;color:#c0392b">図鑑に追加：${newUnlocks.join('、')}</div>` : ''}${rec}`;
+    show('result', true);
   }
 
   // ───────── 段階の切りかわり（バナー・効果音） ─────────
@@ -1246,6 +1345,14 @@ import { createView } from './scene3d.js?v=20261219j';
       if (cut.t < 1.3) return { mode: 'teacher', k: 1 };
       return { mode: 'student', npc: cut.npc, k: 1, wide: cut.npc.state === 'leaving' ? clamp(cut.npc.walk / 0.15, 0, 1) : 0 };
     }
+    // ラスボス戦：登場はスポットライトの先生に寄り、戦いは教室を上から見下ろす。エンディングは自分の席から
+    if (stagePhase === 'boss' || mode === 'replayEnd') {
+      const ph = boss.phase();
+      if (ph === 'ending') return { mode: 'play', k: 0, noZoom: true }; // 教室のみんなが見えるように寄らない
+      const it = boss.introT();
+      if (ph === 'intro' && it < boss.T_REVEAL) return { mode: 'teacher', k: clamp((it - 0.6) / 0.8, 0, 1), dist: 2.4 };
+      return { mode: 'top', k: 1 };
+    }
     if (mode === 'over') return { mode: 'teacher', k: 1, dist: lerp(2.2, 1.45, clamp(overT / 0.35, 0, 1)) };
     // TPS：一人称から背中越しへ引く
     if (stageIntro && stageIntro.kind === 'tps') return { mode: 'tps', k: clamp((stageIntro.t - 1.7) / 1.3, 0, 1), target: { x: 0, z: 0.7 } };
@@ -1265,7 +1372,7 @@ import { createView } from './scene3d.js?v=20261219j';
         writing: facing < 0.5 && (T.state === 'writing' || T.state === 'warn'),
         twitch: T.twitch,
         chalk: T.chalk,
-        present: !(amb || T.state === 'away'),
+        present: stagePhase === 'boss' || mode === 'replayEnd' ? boss.phase() === 'ending' || (boss.phase() === 'intro' && boss.introT() < boss.T_REVEAL) : !(amb || T.state === 'away'),
         leave: T.state === 'leaving' ? T.t / T.dur : 0,
         pos: pat ? { x: pat.x, z: pat.z, look: cut || mode === 'over' ? Math.atan2(-pat.x, 1.3 - pat.z) : pat.look } : null, // 見回り中（捕まえるときはこっちを向く）
       },
@@ -1273,8 +1380,8 @@ import { createView } from './scene3d.js?v=20261219j';
       amb,
       amb2,
       player,
-      npcs: tpsAvatar() ? [...npcs, tpsAvatar()] : npcs,
-      tpsClones: tp ? tp.clones.map((c) => ({ x: c.x, z: c.z, spawn: c.spawn, chase: c.chase > 0, look: mode === 'over' && c === tp.focus ? Math.atan2(-c.x, 9 - c.z) : c.look })) : [],
+      npcs: tpsAvatar() && stagePhase === 'tps' ? [...npcs, tpsAvatar()] : npcs,
+      tpsClones: tp && (stagePhase === 'tps' || vanish > 0) ? tp.clones.map((c) => ({ x: c.x, z: c.z, spawn: stagePhase === 'boss' ? vanish : c.spawn, chase: c.chase > 0 && stagePhase === 'tps', look: mode === 'over' && c === tp.focus ? Math.atan2(-c.x, 9 - c.z) : c.look })) : [],
       focusClone: tp && mode === 'over' ? tp.clones.indexOf(tp.focus) : -1,
       board: boardLines(),
       cam: camState(),
@@ -1627,8 +1734,10 @@ import { createView } from './scene3d.js?v=20261219j';
       ctx.fillStyle = 'rgba(120,0,0,0.12)';
       ctx.fillRect(0, 0, W, H);
     }
-    if ((mode === 'play' || mode === 'replayAmb') && !cut) drawLabels();
-    if (mode === 'play' && stagePhase === 'tps') {
+    if ((mode === 'play' || mode === 'replayAmb') && !cut && stagePhase !== 'boss') drawLabels();
+    if (stagePhase === 'boss' || mode === 'replayEnd') {
+      boss.draw(ctx);
+    } else if (mode === 'play' && stagePhase === 'tps') {
       drawTpsUi();
       drawHud();
     } else if ((mode === 'play' && !cut) || mode === 'title') {
@@ -1643,7 +1752,7 @@ import { createView } from './scene3d.js?v=20261219j';
     if (cut) drawCut();
     if (banner && !cut) drawBanner(lastDt);
     if (skill.cut > 0) drawCutin();
-    if (mode === 'over') drawOver();
+    if (mode === 'over' && stagePhase !== 'boss') drawOver();
     if (mode === 'secret') drawSecret();
   }
 
@@ -1690,6 +1799,13 @@ import { createView } from './scene3d.js?v=20261219j';
   // ───────── 図鑑 ─────────
   /** 演出のあとの片付け（先生を黒板の前に戻す） */
   function resetStage() {
+    stagePhase = 'class';
+    stageIntro = null;
+    tp = null;
+    vanish = 0;
+    pat = null;
+    fans = [];
+    npcs = [];
     amb = amb2 = null;
     trip = null;
     overKind = null;
@@ -1743,7 +1859,48 @@ import { createView } from './scene3d.js?v=20261219j';
       if (open) b.onclick = () => replayAmb(k);
       ag.appendChild(b);
     }
+    // 特別：ラスボス撃破・エンディング（押すと見直せる）
+    const sg = $('spGrid');
+    sg.innerHTML = '';
+    for (const [k, title] of [['boss', 'ラスボス撃破'], ['ending', 'エンディング']]) {
+      const open = special.has(k);
+      const b = document.createElement('button');
+      b.className = 'face wide' + (open ? '' : ' lock');
+      const c = document.createElement('canvas');
+      c.width = c.height = 112;
+      const g = c.getContext('2d');
+      if (open && k === 'boss' && bossThumb.complete) g.drawImage(bossThumb, 0, 0, 112, 112 * 1.29);
+      else if (open) faceCanvas(g, CFG.teacher);
+      else silhouette(g);
+      b.appendChild(c);
+      b.insertAdjacentHTML('beforeend', `<span>${open ? title : '？？？'}</span>`);
+      if (open) b.onclick = () => replaySpecial(k);
+      sg.appendChild(b);
+    }
+    $('spNote').textContent = clearRec ? `クリア ${clearRec.clears}回 ／ 最速 ${clearRec.clearTime.toFixed(1)}秒 ／ グレイズ最多 ${clearRec.graze}` : '最終決戦を生き残ると…';
     $('ambNote').textContent = `${kinds.filter(([k]) => ambZukan.has(k)).length} / ${kinds.length}。後半、先生が職員室へ行ったあとに…`;
+  }
+  const bossThumb = new Image();
+  bossThumb.src = BC.image;
+  /** 図鑑から見直す：ラスボスの登場・エンディング */
+  function replaySpecial(k) {
+    show('zukan', false);
+    replaying = true;
+    npcs = makeNpcs();
+    if (k === 'boss') {
+      mode = 'play';
+      stagePhase = 'boss';
+      teacher.face = 1;
+      setState('watching', 9999);
+      boss.start(npcs.slice(0, 4).map((n) => n.who), true);
+      for (const n of npcs.slice(0, 4)) n.state = 'gone';
+    } else {
+      mode = 'replayEnd';
+      for (const n of npcs) ((n.state = 'seated'), (n.hide = 0), (n.eating = true), (n.exitAt = 1e9));
+      teacher.face = 1;
+      setState('watching', 9999);
+      boss.startEnding(true);
+    }
   }
   /** 図鑑から先生の登場シーンを見直す */
   function replayAmb(kind) {
@@ -1882,6 +2039,11 @@ import { createView } from './scene3d.js?v=20261219j';
         updateTps(dt);
         updatePlayer(dt);
         updateNpcs(dt);
+      } else if (stagePhase === 'boss') {
+        skill.t = Math.max(0, skill.t - dt);
+        if (vanish > 0) vanish = Math.max(0, vanish - dt * 1.2);
+        boss.update(dt);
+        if (replaying && boss.phase() === 'fight') showZukan(); // 図鑑から見直し：登場が終わったら戻る
       } else if (stagePhase === 'class') {
         time += dt;
         player.holding = holdInput();
@@ -1892,6 +2054,8 @@ import { createView } from './scene3d.js?v=20261219j';
         updateTaunt(dt);
         checkStage();
       }
+    } else if (mode === 'replayEnd') {
+      boss.update(dt);
     } else if (mode === 'over') {
       overT += dt;
       shake = Math.max(0, shake - dt * 1.2);

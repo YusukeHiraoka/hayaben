@@ -66,6 +66,11 @@
         <div class="sub" id="ambNote"></div>
         <div id="ambGrid"></div>
       </div>
+      <div id="spSection">
+        <h2 style="margin-top:6px">特別</h2>
+        <div class="sub" id="spNote"></div>
+        <div id="spGrid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0"></div>
+      </div>
       <button class="btn" id="secretBtn" hidden>隠しシーンを見る</button>
       <button class="btn gray" id="zukanBack">もどる</button>
     </div>
@@ -81,11 +86,11 @@
     </div>
   </div>
 
-  <script src="./config.js?v=20261219j"></script>
+  <script src="./config.js?v=20261219k"></script>
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.171.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.171.0/examples/jsm/" } }
   </script>
-  <script type="module" src="./game.js?v=20261219j"></script>
+  <script type="module" src="./game.js?v=20261219k"></script>
   <script>
     // 3Dの部品（Three.js）はネットから読み込む。読み込めないときは知らせる
     setTimeout(() => {
