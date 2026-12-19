@@ -22,7 +22,7 @@ FACES = {
     'hirashima': ('hirasima.jpg', 0.56, 0.30, 0.95),
     'yuta': ('yuuta.jpg', 0.27, 0.445, 0.40),
     'miyazato': ('miyazato5.jpg', 0.45, 0.37, 0.88),
-    # 加納の写真が来たら、ここに 'kano': ('写真の名前.jpg', 頭の中心x, 頭の中心y, 1辺), を足す
+    'kano': ('kano.jpg', 0.50, 0.60, 1.30),  # 元写真は assets/faces/src/kano.jpg（顔が大きく写っているので引きめに）
 }
 
 session = new_session('isnet-general-use')
@@ -47,10 +47,12 @@ for name, (file, cx, cy, side) in FACES.items():
     a = np.asarray(Image.fromarray((a * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.5)), dtype=np.float32) / 255
     # 肩から下はなめらかに消す（下 18% でフェード）と、正方形のふちに触れないようにする
     yy, xx = np.mgrid[0:SIZE, 0:SIZE] / SIZE
-    fs = 0.80 if name == 'miyata' else 0.86  # 先生は裸の肩が写っているので早めに消す
+    fs = {'miyata': 0.80, 'kano': 0.74}.get(name, 0.86)  # 先生は裸の肩、加納は写真の下の端が入るので早めに消す
     fade = np.clip((fs + 0.13 - yy) / 0.13, 0, 1)
     edge = np.clip(np.minimum.reduce([xx, 1 - xx, yy + 0.5]) / 0.04, 0, 1)
     a = a * fade * fade * edge
+    if name == 'kano':
+        a = a * np.clip((xx - 0.12) / 0.06, 0, 1) * np.clip((0.88 - xx) / 0.06, 0, 1)  # 写真の左右の端をぼかす
     if name == 'yusuke':
         a = a * np.clip((xx - 0.1) / 0.12, 0, 1)  # 左に残る店の棚を消す
     out = Image.merge('RGBA', (*crop.split(), Image.fromarray((a * 255).astype(np.uint8))))
