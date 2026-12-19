@@ -13,9 +13,11 @@ const FOV = 64;
 // 教室の大きさ
 const ROOM = { left: -4, right: 4, front: -7, back: 2.6, height: 3.2 };
 const TEACHER_Z = -5.95;
-const DOOR = new THREE.Vector3(3.9, 0, -5.62); // 右の壁の前の隅
+const DOOR = new THREE.Vector3(2.45, 0, -6.98); // 前の壁の右（黒板の右）
+const LOCKER = new THREE.Vector3(-2.45, 0, -6.72); // 前の壁の左：掃除用具入れ
+const CEIL_PANEL = new THREE.Vector3(0.6, 3.19, -3.6); // 外れる天井の板
+const WINDOW_Z = -2.6; // 突き破られる窓
 const STUDENT_HEAD = 0.64; // クラスメイトの顔の大きさ（2〜3頭身）
-const TEACHER_HEAD = 1.1;
 
 export function createView(canvas, CFG) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -112,11 +114,11 @@ export function createView(canvas, CFG) {
   const boardTex = new THREE.CanvasTexture(board);
   boardTex.colorSpace = THREE.SRGBColorSpace;
   boardTex.anisotropy = 4;
-  box(4.9, 1.75, 0.08, mat('#7a5a35'), 0, 1.95, ROOM.front + 0.05, scene, false);
-  const boardMesh = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.52), mat('#ffffff', { map: boardTex }));
+  box(4.0, 1.75, 0.08, mat('#7a5a35'), 0, 1.95, ROOM.front + 0.05, scene, false);
+  const boardMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.75, 1.52), mat('#ffffff', { map: boardTex }));
   boardMesh.position.set(0, 1.95, ROOM.front + 0.1);
   scene.add(boardMesh);
-  box(4.6, 0.05, 0.12, mat('#7a5a35'), 0, 1.17, ROOM.front + 0.12, scene, false); // チョーク置き
+  box(3.75, 0.05, 0.12, mat('#7a5a35'), 0, 1.17, ROOM.front + 0.12, scene, false); // チョーク置き
   let boardKey = '';
   function drawBoard(lines) {
     const key = lines.join('\n');
@@ -130,7 +132,7 @@ export function createView(canvas, CFG) {
     g.font = '700 54px "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif';
     g.textBaseline = 'middle';
     g.fillStyle = 'rgba(255,255,255,0.88)';
-    lines.forEach((s, i) => g.fillText(s, 60, 58 + i * 76));
+    lines.forEach((s, i) => g.fillText(s, 60, 58 + i * 76, 920));
     boardTex.needsUpdate = true;
   }
 
@@ -148,8 +150,10 @@ export function createView(canvas, CFG) {
   const glass = new THREE.MeshBasicMaterial({ color: '#dff1fb' });
   const frameMat = mat('#c9cfd3');
   const shaftMat = new THREE.MeshBasicMaterial({ color: '#fff4d8', transparent: true, opacity: 0.08, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-  for (const z of [-5.2, -2.6, 0]) {
-    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.5), glass);
+  let breakable = null;
+  for (const z of [-5.2, WINDOW_Z, 0]) {
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.5), z === WINDOW_Z ? glass.clone() : glass);
+    if (z === WINDOW_Z) breakable = win;
     win.position.set(ROOM.left + 0.03, 1.75, z);
     win.rotation.y = Math.PI / 2;
     scene.add(win);
@@ -162,16 +166,35 @@ export function createView(canvas, CFG) {
     scene.add(shaft);
   }
 
-  // ドア（右の壁の前のほう）
+  // ドア（前の壁の右）。蝶番（左のふち）を軸に開く。小窓から先生がのぞく
+  box(1.02, 2.16, 0.06, mat('#6e4a28'), DOOR.x, 1.08, ROOM.front + 0.02, scene, false); // 枠
   const door = new THREE.Group();
-  box(0.06, 2.1, 1.0, mat('#8a5e33'), 0, 1.05, 0, door, false);
-  const doorWin = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.6), glass);
-  doorWin.position.set(-0.035, 1.5, 0);
-  doorWin.rotation.y = -Math.PI / 2;
-  door.add(doorWin);
-  box(0.08, 0.06, 0.06, mat('#d9b36b'), -0.04, 1.0, -0.38, door, false);
-  door.position.set(ROOM.right - 0.03, 0, DOOR.z);
+  door.position.set(DOOR.x - 0.45, 0, ROOM.front + 0.07);
+  box(0.9, 2.05, 0.05, mat('#8a5e33'), 0.45, 1.03, 0, door, false);
+  box(0.06, 0.06, 0.08, mat('#d9b36b'), 0.8, 1.0, 0.03, door, false);
+  const doorGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.5), new THREE.MeshBasicMaterial({ color: '#cfe6f2', transparent: true, opacity: 0.55 }));
+  doorGlass.position.set(0.45, 1.55, 0.04);
+  doorGlass.renderOrder = 3;
+  door.add(doorGlass);
   scene.add(door);
+
+  // 掃除用具入れ（ロッカー）。扉は左のふちを軸に開く
+  const locker = new THREE.Group();
+  locker.position.set(LOCKER.x, 0.22, LOCKER.z);
+  box(0.72, 1.8, 0.46, mat('#8f9aa3'), 0, 0.9, 0, locker);
+  const lockerDoor = new THREE.Group();
+  lockerDoor.position.set(-0.35, 0, 0.235);
+  box(0.7, 1.74, 0.03, mat('#a7b2ba'), 0.35, 0.9, 0, lockerDoor, false);
+  for (let i = 0; i < 4; i++) box(0.4, 0.02, 0.01, mat('#6d777f'), 0.35, 1.45 + i * 0.06, 0.02, lockerDoor, false); // 通気口
+  locker.add(lockerDoor);
+  scene.add(locker);
+
+  // 天井の板（外れて先生がぶら下がる）
+  const ceilPanel = new THREE.Group();
+  ceilPanel.position.set(CEIL_PANEL.x - 0.45, CEIL_PANEL.y, CEIL_PANEL.z);
+  box(0.9, 0.02, 0.9, mat('#e8e1cf'), 0.45, 0, 0, ceilPanel, false);
+  scene.add(ceilPanel);
+  box(0.94, 0.01, 0.94, mat('#b8b09c'), CEIL_PANEL.x, CEIL_PANEL.y + 0.005, CEIL_PANEL.z, scene, false); // 穴の縁
 
   // ───────── 顔（写真を貼った板） ─────────
   // 写真がないときは名前入りの丸。ふちは画像の側でぼかしてある
@@ -228,63 +251,123 @@ export function createView(canvas, CFG) {
     return g;
   }
 
-  // ───────── 先生（2〜3頭身） ─────────
-  const suit = mat('#3b4458');
   const skin = mat('#f1c9a5');
-  const hairMat = mat('#1d1b1a');
-  const teacher = new THREE.Group();
   const capsule = (r, len, material, parent) => {
     const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 10), material);
     m.castShadow = true;
     parent.add(m);
     return m;
   };
-  for (const x of [-0.13, 0.13]) box(0.17, 0.62, 0.2, mat('#2d3446'), x, 0.31, 0, teacher);
-  const torso = new THREE.Group();
-  torso.position.y = 0.62;
-  teacher.add(torso);
-  const body = capsule(0.3, 0.3, suit, torso);
-  body.position.y = 0.33;
-  body.scale.z = 0.75;
-  const shirt = new THREE.Mesh(new THREE.CircleGeometry(0.14, 3), mat('#f4f4f0'));
-  shirt.position.set(0, 0.6, 0.226);
-  shirt.rotation.z = -Math.PI / 2;
-  torso.add(shirt);
-  const tie = box(0.06, 0.32, 0.02, mat('#b83a3a'), 0, 0.44, 0.235, torso, false);
-  // 腕：肩を支点に回す
-  const arm = (side) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(side * 0.36, 0.55, 0);
-    const a = capsule(0.085, 0.36, suit, pivot);
-    a.position.y = -0.24;
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), skin);
-    hand.position.y = -0.48;
-    pivot.add(hand);
-    torso.add(pivot);
-    return pivot;
+
+  // ───────── 宮田先生（全身の切り抜き写真を板に貼る） ─────────
+  // 正面＝写真、後ろ向き＝同じ切り抜きを暗く塗ったシルエット。板を縦軸で回して振り向く
+  const TB = { image: CFG.teacher.image, height: 1.9, headX: 0.6, headY: 0.088, headSize: 0.19, aspect: 0.49, ...CFG.teacher.body };
+  const BODY_H = TB.height;
+  const FACE_SIZE = TB.headSize * BODY_H; // 顔のあたりの大きさ（m）
+  const bodyTex = loader.load(TB.image, (t) => {
+    TB.aspect = t.image.width / t.image.height;
+    rebuildTeacher();
+  });
+  bodyTex.colorSpace = THREE.SRGBColorSpace;
+  bodyTex.anisotropy = 4;
+  /** 写真の一部（x0,y0〜x1,y1：左上が0の割合）を切り出したテクスチャ */
+  const part = (x0, y0, x1, y1) => {
+    const t = bodyTex.clone();
+    t.offset.set(x0, 1 - y1);
+    t.repeat.set(x1 - x0, y1 - y0);
+    return t;
   };
-  const armL = arm(-1);
-  const armR = arm(1);
-  const tHead = new THREE.Group();
-  tHead.position.y = 1.18;
-  torso.add(tHead);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.37, 18, 14), hairMat);
-  skull.castShadow = true;
-  skull.scale.set(1, 1.05, 0.95);
-  tHead.add(skull);
-  for (const x of [-0.4, 0.4]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), skin);
-    ear.position.set(x, -0.02, -0.02);
-    tHead.add(ear);
+  const photoMat = (map) => new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide });
+  const shadowDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: bodyTex, alphaTest: 0.5 });
+  const fullMat = photoMat(bodyTex);
+  const silMat = new THREE.MeshBasicMaterial({ map: bodyTex, color: '#16141b', transparent: true, alphaTest: 0.05, side: THREE.DoubleSide });
+  const UPPER = 0.5; // 上半身＝写真の上から半分
+  const upperMat = photoMat(part(0, 0, 1, UPPER));
+  const faceRect = () => {
+    const w = TB.headSize / TB.aspect / 2;
+    return [TB.headX - w, Math.max(0, TB.headY - TB.headSize / 2), TB.headX + w, TB.headY + TB.headSize / 2];
+  };
+  const faceMat = photoMat(part(...faceRect()));
+  const blob = new THREE.Mesh(new THREE.CircleGeometry(0.42, 20), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.28, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2;
+  blob.scale.y = 0.55;
+
+  /** 板を1枚つくる。足もと（下の真ん中）が原点。head は顔の中心（板の中の位置） */
+  function makePlank(kind) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), kind === 'full' ? fullMat : kind === 'upper' ? upperMat : faceMat);
+    m.userData.kind = kind;
+    m.castShadow = kind === 'full';
+    m.customDepthMaterial = shadowDepth;
+    return m;
   }
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.2, 10), skin);
-  neck.position.y = -0.4;
-  tHead.add(neck);
-  const tFace = makeFace(CFG.teacher, TEACHER_HEAD);
-  tFace.position.z = 0.43; // 頭の球より前に出す（球が顔から透けないように）
-  tHead.add(tFace);
+  function sizePlank(m) {
+    const k = m.userData.kind;
+    if (k === 'full') {
+      m.scale.set(BODY_H * TB.aspect, BODY_H, 1);
+      m.userData.head = new THREE.Vector3(TB.headX - 0.5, 1 - TB.headY, 0.01);
+    } else if (k === 'upper') {
+      m.scale.set(BODY_H * TB.aspect, BODY_H * UPPER, 1);
+      m.userData.head = new THREE.Vector3(TB.headX - 0.5, 1 - TB.headY / UPPER, 0.01);
+    } else {
+      m.scale.set(FACE_SIZE, FACE_SIZE, 1);
+      m.userData.head = new THREE.Vector3(0, 0.5, 0.01);
+    }
+  }
+  // 黒板の前の先生
+  const teacher = new THREE.Group();
+  const tPlank = makePlank('full');
+  teacher.add(tPlank, blob);
   teacher.position.set(0, STAGE_H, TEACHER_Z);
   scene.add(teacher);
+  // びっくり登場用の先生（全身・上半身・顔だけ）
+  const amb = { full: makePlank('full'), upper: makePlank('upper'), face: makePlank('face') };
+  const ambG = new THREE.Group();
+  ambG.add(amb.full, amb.upper, amb.face);
+  scene.add(ambG);
+  const ambSil = makePlank('upper'); // 窓の外を通る影
+  ambSil.material = new THREE.MeshBasicMaterial({ map: upperMat.map, color: '#2a3440', transparent: true, opacity: 0.55, depthWrite: false });
+  ambSil.rotation.y = Math.PI / 2;
+  scene.add(ambSil);
+  function rebuildTeacher() {
+    for (const m of [tPlank, amb.full, amb.upper, amb.face, ambSil]) sizePlank(m);
+    const r = faceRect();
+    faceMat.map.offset.set(r[0], 1 - r[3]);
+    faceMat.map.repeat.set(r[2] - r[0], r[3] - r[1]);
+  }
+  rebuildTeacher();
+
+  // フェイントで出てくるもの（絵文字の板）
+  const emoji = (ch) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(128, 128, (g) => {
+      g.font = '96px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(ch, 64, 70);
+    }), transparent: true }));
+    sp.visible = false;
+    scene.add(sp);
+    return sp;
+  };
+  const FEINT = { window: emoji('🐦'), locker: emoji('🧹'), podium: emoji('🐈'), ceiling: emoji('🐭') };
+  // ガラスの破片・天井のホコリ
+  const shardMat = new THREE.MeshBasicMaterial({ color: '#e6f6ff', transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+  const shardGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.09, 0.02, 0, 0.03, 0.1, 0], 3));
+  const shards = Array.from({ length: 18 }, (_, i) => {
+    const m = new THREE.Mesh(shardGeo, shardMat);
+    m.userData.v = new THREE.Vector3(1.2 + ((i * 37) % 10) / 4, 0.6 + ((i * 53) % 10) / 5, ((i * 71) % 10) / 5 - 1);
+    m.userData.p = new THREE.Vector3(0, ((i * 29) % 10) / 7 - 0.7, ((i * 13) % 10) / 6 - 0.8);
+    m.visible = false;
+    scene.add(m);
+    return m;
+  });
+  const dustMat = new THREE.MeshBasicMaterial({ color: '#d8d2c0' });
+  const dust = Array.from({ length: 16 }, (_, i) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 0.025), dustMat);
+    m.userData.o = [((i * 37) % 10) / 11, ((i * 53) % 10) / 11, ((i * 71) % 10) / 10];
+    m.visible = false;
+    scene.add(m);
+    return m;
+  });
 
   // ───────── 席（机と椅子）。クラスメイトはここに座る ─────────
   const deskTop = mat('#c99a62');
@@ -318,7 +401,7 @@ export function createView(canvas, CFG) {
       seats.push({ x, z: r.z });
     }
   }
-  mergeStatic([...scene.children, ...podium.children, ...door.children].filter((m) => m.isMesh && m !== boardMesh && !m.material.transparent));
+  mergeStatic(scene.children.filter((m) => m.isMesh && m !== boardMesh && !m.material.transparent && m.geometry.type !== 'BufferGeometry' && m.geometry.type !== 'CircleGeometry' && !m.isSprite && m !== breakable && !dust.includes(m)));
 
   /** 動かない物（壁・机・椅子など）を、同じ色ごとに1つの形にまとめて描く回数を減らす（スマホで軽く） */
   function mergeStatic(meshes) {
@@ -481,23 +564,23 @@ export function createView(canvas, CFG) {
     const T = s.teacher;
     drawBoard(s.board);
 
-    // 先生：振り向き（体ごと回す）。書いているときは右腕を黒板へ
+    // 先生：板を縦軸で回して振り向く（後ろ向きはシルエット）。板書中は少し揺れる、予兆では一瞬縮む
     const f = T.face;
     const ease = f * f * (3 - 2 * f);
+    teacher.visible = T.present;
     teacher.rotation.y = Math.PI * (1 - ease);
-    teacher.position.x = T.x;
-    const tw = Math.sin(T.twitch * 30) * T.twitch * 0.05;
-    torso.position.y = 0.62 + tw;
-    tHead.position.y = 1.18 + tw * 1.4;
-    if (T.writing) {
-      armR.rotation.set(0, 0, 2.6 + Math.sin(T.chalk * 9) * 0.08);
-      armR.rotation.x = -0.3;
-    } else {
-      armR.rotation.set(0, 0, 0.12);
-    }
-    armL.rotation.set(0, 0, -0.12);
+    tPlank.material = ease < 0.5 ? silMat : fullMat;
+    let tx = T.x;
+    if (T.leave > 0) tx = lerp(T.x, DOOR.x, clamp(T.leave / 0.8, 0, 1)); // 職員室へ：ドアまで歩く
+    teacher.position.set(tx, STAGE_H + (T.leave > 0 ? Math.abs(Math.sin(T.leave * 30)) * 0.04 : 0), lerp(TEACHER_Z, ROOM.front + 0.3, clamp((T.leave - 0.8) / 0.2, 0, 1)));
+    const pulse = Math.sin(T.twitch * Math.PI); // ピクッ
+    tPlank.scale.y = BODY_H * (1 - pulse * 0.07);
+    tPlank.rotation.z = T.writing ? Math.sin(T.chalk * 9) * 0.03 : 0;
     const red = clamp(s.anger, 0, 1);
-    tFace.userData.mat.color.setRGB(1, lerp(1, 0.55, red), lerp(1, 0.5, red));
+    for (const m of [fullMat, upperMat, faceMat]) m.color.setRGB(1, lerp(1, 0.6, red), lerp(1, 0.55, red));
+    // ドア：職員室へ出ていくとき・廊下から飛び込むとき
+    const A = s.amb;
+    let doorOpen = T.leave > 0.7 ? Math.sin(clamp((T.leave - 0.7) / 0.3, 0, 1) * Math.PI) * 1.3 : 0; // こちら側へ開く
 
     // クラスメイト
     const alive = new Set();
@@ -515,6 +598,11 @@ export function createView(canvas, CFG) {
       scene.remove(o.g, o.props);
       npcObj.delete(n);
     }
+
+    // びっくり登場（クラスメイトの後ろから出るので、生徒を動かしたあと）
+    updateAmbush(A, s);
+    if (A && A.kind === 'door' && A.phase !== 'omen' && A.phase !== 'feint') doorOpen = 1.9;
+    door.rotation.y = lerp(door.rotation.y, -doorOpen, A && A.kind === 'door' ? 0.6 : 0.2);
 
     // 自分の机
     const P = s.player;
@@ -545,26 +633,31 @@ export function createView(canvas, CFG) {
     const wantLook = lookAtPitch(want, PITCH - lean * 0.06, new THREE.Vector3());
     let fov = FOV;
     const c = s.cam;
-    // 先生がこっちを向くと、目が先生に吸い寄せられる（ズームして顔が画面の半分くらいに）
-    if (c.mode === 'play' && ease > 0) {
-      const head = headWorld(tHead);
-      const zoomFov = (2 * Math.atan((TEACHER_HEAD * 1.25) / camPos.distanceTo(head)) * 180) / Math.PI;
+    // 先生がこっちを向くと、目が先生に吸い寄せられる（全身が画面に大きく入るくらいにズーム）
+    if (c.mode === 'play' && ease > 0 && T.present) {
+      const mid = teacher.localToWorld(new THREE.Vector3(0, BODY_H * 0.55, 0));
+      const zoomFov = (2 * Math.atan((BODY_H * 0.72) / camPos.distanceTo(mid)) * 180) / Math.PI;
       fov = lerp(FOV, zoomFov, ease);
-      wantLook.lerp(head.setY(head.y - 0.1), ease);
+      wantLook.lerp(mid, ease);
+    }
+    // びっくり登場：気配のするほうへ目が向く
+    if (c.mode === 'play' && A && ambFocus) {
+      const k = clamp(A.look, 0, 1);
+      wantLook.lerp(ambFocus, k * 0.9);
+      fov = lerp(FOV, FOV * 0.62, k); // 目をこらす
     }
     if (c.mode === 'teacher' || c.mode === 'student') {
-      const target = c.mode === 'teacher' ? headWorld(tHead) : headWorld(npcObj.get(c.npc)?.head || tHead);
-      const size = c.mode === 'teacher' ? TEACHER_HEAD : STUDENT_HEAD;
-      // 顔が画面の半分くらいになる距離
-      const dist = (size / Math.tan(((FOV / 2) * Math.PI) / 180) / 1.05) * (c.dist || 1);
+      const target = c.mode === 'teacher' ? teacherFace() : headWorld(npcObj.get(c.npc)?.head || teacher);
+      // 先生は写真が粗いので寄りすぎない（顔が画面の3割くらい）。生徒は半分くらい
+      const dist = c.mode === 'teacher' ? (FACE_SIZE / Math.tan(((FOV / 2) * Math.PI) / 180)) * 1.6 * (c.dist || 1) : STUDENT_HEAD / Math.tan(((FOV / 2) * Math.PI) / 180) / 1.05;
       const dir = tmp.copy(EYE).sub(target).setY(0).normalize();
       const close = target.clone().addScaledVector(dir, dist);
-      close.y += c.mode === 'teacher' ? -0.05 : 0.32; // 生徒は少し上から（机の上の手が顔にかからないように）
+      close.y += c.mode === 'teacher' ? 0 : 0.32; // 生徒は少し上から（机の上の手が顔にかからないように）
       const k = c.k;
       want.lerp(close, k);
-      wantLook.lerp(target.clone().setY(target.y - (c.mode === 'teacher' ? 0.28 : 0.3)), k);
+      wantLook.lerp(target.clone().setY(target.y - (c.mode === 'teacher' ? (ambG.visible ? 0 : FACE_SIZE * 0.6) : 0.3)), k);
     }
-    const sp = c.snap || (c.mode === 'play' && ease > 0) ? 1 : 1 - Math.exp(-s.dt * (c.mode === 'play' ? 10 : 14));
+    const sp = c.snap || (c.mode === 'play' && ease > 0 && T.present) ? 1 : 1 - Math.exp(-s.dt * (c.mode === 'play' ? 10 : 14));
     camPos.lerp(want, sp);
     camLook.lerp(wantLook, sp);
     camera.position.copy(camPos);
@@ -577,12 +670,174 @@ export function createView(canvas, CFG) {
     camera.updateProjectionMatrix();
     camera.lookAt(camLook);
 
-    // 顔の板はいつもカメラに向ける（先生の顔は頭に貼ってあるので回さない）
     // 体が回っていても顔はカメラへ（親の回転を打ち消してから向ける）
     for (const o of npcObj.values()) o.head.quaternion.copy(o.g.quaternion).invert().multiply(camera.quaternion).multiply(o.tilt || IDENT);
+    // 登場した先生の板もカメラへ向ける（縦軸だけ回す。逆さまは z で）
+    if (ambG.visible) ambG.rotation.y = Math.atan2(camera.position.x - ambG.position.x, camera.position.z - ambG.position.z);
+    for (const sp of shards) if (sp.visible) sp.quaternion.copy(camera.quaternion);
     renderer.render(scene, camera);
   }
   const IDENT = new THREE.Quaternion();
+
+  /** いま見えている先生の顔の位置（黒板の前か、びっくり登場の場所） */
+  let ambFocus = null;
+  function teacherFace() {
+    const m = ambG.visible ? [amb.full, amb.upper, amb.face].find((x) => x.visible) : tPlank;
+    m.updateWorldMatrix(true, false);
+    return m.localToWorld(m.userData.head.clone());
+  }
+
+  /**
+   * びっくり登場の見た目。A = { kind, phase: 'omen'|'appear'|'stay'|'feint', t, dur, look, npc, broken }
+   * door 廊下 / window 窓 / locker 掃除用具入れ / podium 教卓の下 / ceiling 天井 / behind クラスメイトの後ろ
+   */
+  function updateAmbush(A, s) {
+    ambG.visible = false;
+    ambSil.visible = false;
+    ambG.rotation.z = 0;
+    ambG.scale.setScalar(1);
+    for (const k in FEINT) FEINT[k].visible = false;
+    for (const m of shards) m.visible = false;
+    for (const m of dust) m.visible = false;
+    breakable.visible = !(A && A.broken);
+    locker.position.x = LOCKER.x;
+    podium.rotation.z = 0;
+    let lockerOpen = 0;
+    let panelOpen = 0;
+    ambFocus = null;
+    if (!A) {
+      lockerDoor.rotation.y = lerp(lockerDoor.rotation.y, 0, 0.2);
+      ceilPanel.rotation.z = lerp(ceilPanel.rotation.z, 0, 0.2);
+      return;
+    }
+    const { kind, phase, t } = A;
+    const p = phase === 'omen' ? clamp(t / A.dur, 0, 1) : 1; // 予兆の進み
+    const out = phase === 'appear' ? clamp(t / A.dur, 0, 1) : phase === 'stay' ? 1 : 0; // 出てくる進み
+    const st = phase === 'stay' ? t : 0;
+    const shown = phase === 'appear' || phase === 'stay';
+    const show = (k) => {
+      ambG.visible = true;
+      for (const n in amb) amb[n].visible = n === k;
+    };
+    const shake = (a) => Math.sin(t * 70) * a;
+    if (kind === 'door') {
+      ambFocus = new THREE.Vector3(DOOR.x, 1.4, ROOM.front);
+      if (phase === 'omen' && p > 0.35) {
+        // 小窓に先生の顔がチラッ
+        show('face');
+        ambG.position.set(DOOR.x + lerp(0.25, 0, clamp((p - 0.35) * 4, 0, 1)), 1.33, ROOM.front + 0.06);
+      }
+      if (shown) {
+        // バーン！と開いて全力でこっちへ走ってくる
+        show('full');
+        const run = clamp(st / 1.1, 0, 1);
+        ambG.position.set(lerp(DOOR.x, 0.95, run), (run < 1 ? Math.abs(Math.sin(st * 18)) * 0.08 : 0) + (run < 0.4 ? STAGE_H : 0), lerp(ROOM.front + 0.35, -0.6, run * run * (3 - 2 * run)));
+        ambFocus = teacherFace();
+      }
+    } else if (kind === 'window') {
+      ambFocus = new THREE.Vector3(ROOM.left, 1.6, WINDOW_Z);
+      if (phase === 'omen' || phase === 'feint') {
+        // 外を人影が近づいてくる（フェイントはハト）
+        if (phase === 'omen') {
+          ambSil.visible = true;
+          ambSil.position.set(ROOM.left + 0.05, 0.95, lerp(WINDOW_Z + 1.4, WINDOW_Z, p));
+        } else {
+          const f = FEINT.window;
+          f.visible = true;
+          f.scale.setScalar(0.4);
+          f.position.set(ROOM.left + 0.3, 1.9 + Math.sin(t * 20) * 0.05, lerp(WINDOW_Z - 1, WINDOW_Z + 1.2, t / A.dur));
+        }
+      }
+      if (shown) {
+        // ガシャーン！：上半身だけ乗り出す。破片が飛ぶ
+        show('upper');
+        ambG.position.set(ROOM.left + lerp(-0.2, 0.45, out), 0.95, WINDOW_Z);
+        const ft = phase === 'appear' ? t : A.dur + st;
+        for (const m of shards) {
+          m.visible = ft < 1.6;
+          const { v, p: p0 } = m.userData;
+          m.position.set(ROOM.left + 0.05 + v.x * ft, 1.75 + p0.y + v.y * ft - 4.9 * ft * ft, WINDOW_Z + p0.z + v.z * ft);
+          if (m.position.y < 0.02) m.position.y = 0.02;
+        }
+        ambFocus = teacherFace();
+      }
+    } else if (kind === 'locker') {
+      ambFocus = new THREE.Vector3(LOCKER.x, 1.3, LOCKER.z);
+      if (phase === 'omen') locker.position.x = LOCKER.x + shake(0.025 * (0.4 + p)); // ガタガタ
+      if (phase === 'feint') {
+        lockerOpen = 1.6;
+        const f = FEINT.locker;
+        f.visible = true;
+        f.scale.setScalar(0.7);
+        f.position.set(LOCKER.x + 0.2, 0.22 + 0.9 - Math.min(0.6, t * 1.5), LOCKER.z + 0.45);
+        f.material.rotation = Math.min(1.4, t * 3);
+      }
+      if (shown) {
+        // バーン！と開いて飛び出してくる
+        lockerOpen = 1.9;
+        show('full');
+        const j = clamp(out + st * 2, 0, 1);
+        ambG.position.set(lerp(LOCKER.x, LOCKER.x + 0.6, j), 0.22 + Math.sin(j * Math.PI) * 0.35, lerp(LOCKER.z, LOCKER.z + 1.1, j));
+        ambFocus = teacherFace();
+      }
+    } else if (kind === 'podium') {
+      ambFocus = new THREE.Vector3(0.7, 1.55, TEACHER_Z + 0.75);
+      if (phase === 'omen') podium.rotation.z = shake(0.01 * (0.3 + p)); // ギシ…
+      if (phase === 'feint') {
+        const f = FEINT.podium;
+        f.visible = true;
+        f.scale.setScalar(0.45);
+        f.position.set(lerp(0.5, 0.95, clamp(t * 4, 0, 1)), STAGE_H + 0.35, TEACHER_Z + 1.1);
+      }
+      if (shown) {
+        // 教卓の陰から顔だけニュッ
+        show('face');
+        ambG.scale.setScalar(1.8);
+        // 教卓の右上の角からのぞく（手前の生徒の頭に隠れない高さ）
+        ambG.position.set(lerp(0.35, 0.8, out), STAGE_H + lerp(0.5, 0.85, out), TEACHER_Z + 1.12);
+        ambFocus = teacherFace();
+      }
+    } else if (kind === 'ceiling') {
+      ambFocus = CEIL_PANEL.clone().setY(2.7);
+      if (phase === 'omen' || phase === 'feint') {
+        for (const m of dust) {
+          const [a, b, c] = m.userData.o;
+          m.visible = true;
+          m.position.set(CEIL_PANEL.x + (a - 0.5) * 0.8, CEIL_PANEL.y - ((t * 0.9 + c) % 1) * 1.6, CEIL_PANEL.z + (b - 0.5) * 0.8);
+        }
+      }
+      if (phase === 'feint') {
+        panelOpen = 0.5;
+        const f = FEINT.ceiling;
+        f.visible = true;
+        f.scale.setScalar(0.35);
+        f.position.set(CEIL_PANEL.x, CEIL_PANEL.y - 0.18, CEIL_PANEL.z + 0.2);
+      }
+      if (shown) {
+        // 板が外れて逆さまにぶら下がる
+        panelOpen = 1.6;
+        show('upper');
+        ambG.rotation.z = Math.PI;
+        ambG.position.set(CEIL_PANEL.x, CEIL_PANEL.y + lerp(0.9, 0.05, out) + Math.sin(st * 4) * 0.03, CEIL_PANEL.z);
+        ambFocus = teacherFace();
+      }
+    } else if (kind === 'behind') {
+      const o = npcObj.get(A.npc);
+      const head = o ? headWorld(o.head) : new THREE.Vector3(0, 1.1, -1.45);
+      ambFocus = head;
+      if (o && phase === 'omen') o.head.position.x = Math.sin(t * 60) * 0.015; // ゾクッ
+      if (o && phase === 'feint') o.head.position.y += Math.max(0, 0.12 - t * 0.4) * Math.sin(t * 40); // ハクション
+      if (shown) {
+        // 前の席の生徒の背中から顔だけヌッ
+        show('face');
+        ambG.scale.setScalar(1.8);
+        ambG.position.set(head.x + 0.3, head.y + lerp(-0.6, -0.15, out), head.z - 0.3);
+        ambFocus = teacherFace();
+      }
+    }
+    lockerDoor.rotation.y = lerp(lockerDoor.rotation.y, -lockerOpen, 0.5);
+    ceilPanel.rotation.z = lerp(ceilPanel.rotation.z, -panelOpen, 0.4);
+  }
 
   /** 3D のクラスメイト1人：座って早弁・出ていく */
   const path = [];
@@ -618,7 +873,7 @@ export function createView(canvas, CFG) {
     path.length = 0;
     // 席の横の通路を前へ → 教壇に上がって黒板の前を横切り、右前のドアへ（大きな顔に隠れないように）
     const aisle = x + (x > 0 ? -0.5 : 0.5) * (rows[0].z === z ? 0 : 1);
-    path.push([x, z], [aisle, z - 0.05], [aisle, -5.62], [DOOR.x + 0.4, -5.62]);
+    path.push([x, z], [aisle, z - 0.05], [aisle, -5.62], [DOOR.x, -5.62], [DOOR.x, ROOM.front + 0.1]);
     const k = clamp(n.walk, 0, 1);
     const stand = clamp(k / 0.1, 0, 1);
     const wk = clamp((k - 0.1) / 0.9, 0, 1);
@@ -666,7 +921,9 @@ export function createView(canvas, CFG) {
     render,
     project,
     /** 先生の頭・クラスメイトの頭の画面上の位置 */
-    teacherHead: () => project(headWorld(tHead)),
+    teacherHead: () => project(teacherFace()),
+    /** びっくり登場の気配のする場所（画面上） */
+    ambFocus: () => (ambFocus ? project(ambFocus) : null),
     npcHead: (n) => (npcObj.has(n) ? project(headWorld(npcObj.get(n).head)) : null),
   };
 }

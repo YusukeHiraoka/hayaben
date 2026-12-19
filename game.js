@@ -92,6 +92,19 @@ import { createView } from './scene3d.js';
       for (let i = 0; i < 6; i++) tone('sawtooth', 260 - i * 15, 200 - i * 15, 0.13, 0.12, i * 0.09);
     },
     secret: () => [523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, f, 0.1, 0.4, i * 0.18)),
+    // びっくり登場
+    step: () => tone('sine', 120, 55, 0.3, 0.09), // 足音
+    bang: () => (tone('square', 85, 35, 0.3, 0.35), noise(0.3, 0.3, 150)), // バーン！
+    glass: () => {
+      noise(0.4, 0.8, 2500);
+      for (let i = 0; i < 6; i++) tone('triangle', 2400 + i * 330, 1800, 0.06, 0.25, i * 0.05);
+    }, // ガシャーン！
+    rattle: () => noise(0.14, 0.05, 500), // ガタガタ
+    creak: () => tone('sawtooth', 190, 105, 0.05, 0.4), // ギシ…
+    dust: () => noise(0.03, 0.15, 5000), // パラパラ
+    shiver: () => tone('sine', 520, 470, 0.06, 0.3), // ゾクッ
+    pop: () => tone('triangle', 220, 760, 0.16, 0.2), // ニュッ
+    feint: () => (tone('sine', 620, 900, 0.08, 0.14), tone('sine', 700, 1000, 0.08, 0.14, 0.18)),
   };
   window.addEventListener('pointerdown', audio);
   window.addEventListener('keydown', audio);
@@ -131,6 +144,15 @@ import { createView } from './scene3d.js';
   let overT = 0; // ゲームオーバーの演出の経過
   let angryLine = '';
   let shake = 0;
+  // 後半のびっくり登場
+  const SP = CFG.surprise || { enabled: false, kinds: {} };
+  let amb = null; // いま起きている登場 { kind, phase: omen|appear|stay|feint, t, dur, feint, npc, look, broken, tick }
+  let trip = null; // 職員室へ出ていってから戻るまで { feints, count, last }
+  let lastTripEnd = -999;
+  let overKind = null; // どこから現れた先生にやられたか（黒板の前なら null）
+  let replaying = false; // 図鑑から登場シーンを見直している
+  /** 図鑑：やられた登場の種類 */
+  let ambZukan = new Set(load('hayaben.ambush', []));
 
   /** 終盤にどれだけ近いか（0〜1）。怒りでも早まる */
   const late = () => clamp(time / D.lateAt + anger * 0.5, 0, 1);
@@ -157,6 +179,11 @@ import { createView } from './scene3d.js';
     cut = null;
     banner = null;
     duel = false;
+    amb = null;
+    trip = null;
+    lastTripEnd = -999;
+    overKind = null;
+    replaying = false;
     overT = 0;
     shake = 0;
     show('title', false);
@@ -167,12 +194,18 @@ import { createView } from './scene3d.js';
   /** プレイヤーが見つかる状態か：食べている、または教科書を立てきれていない */
   const exposed = () => player.holding || player.cover < 1;
 
-  function gameOver() {
+  function gameOver(kind = null) {
     mode = 'over';
     overT = 0;
     shake = 1;
     player.holding = false;
-    angryLine = CFG.teacher.angryLines[Math.floor(Math.random() * CFG.teacher.angryLines.length)];
+    overKind = kind;
+    angryLine = kind ? SP.kinds[kind].overLine : CFG.teacher.angryLines[Math.floor(Math.random() * CFG.teacher.angryLines.length)];
+    if (kind && !replaying && !ambZukan.has(kind)) {
+      ambZukan.add(kind);
+      save('hayaben.ambush', [...ambZukan]);
+      newUnlocks.push(`先生「${SP.kinds[kind].title}」`);
+    }
     sfx.turn();
     sfx.shout();
   }
@@ -230,7 +263,10 @@ import { createView } from './scene3d.js';
       }
       const p = n.who.personality;
       const danger =
-        T.state === 'watching' || T.state === 'turning' || (T.state === 'warn' && (p === '慎重' || (p === 'ふつう' && T.t > 0.15)));
+        T.state === 'watching' ||
+        T.state === 'turning' ||
+        (T.state === 'warn' && (p === '慎重' || (p === 'ふつう' && T.t > 0.15))) ||
+        (amb && amb.phase !== 'feint' && (amb.phase !== 'omen' || p === '慎重' || amb.t > 0.15));
       const want = n.eating && (time >= n.exitAt || !danger);
       if (want) {
         n.hide = Math.max(0, n.hide - dt / 0.1);
@@ -261,7 +297,7 @@ import { createView } from './scene3d.js';
     n.walk = 0;
     cut = null;
     anger = Math.min(1, anger + D.angerPerCatch);
-    setState('watching', rand(D.watchMin, D.watchMax)); // 怒ったあと、もう一度こっちを見る
+    if (!amb) setState('watching', rand(D.watchMin, D.watchMax)); // 怒ったあと、もう一度こっちを見る
     const left = npcs.filter((x) => x.state === 'seated').length;
     if (left <= 1) sfx.banner();
     if (left === 1) banner = { text: '最後の1人！', sub: CFG.teacher.lastOneLine, t: 0 };
@@ -275,12 +311,19 @@ import { createView } from './scene3d.js';
   // ───────── 先生の動き ─────────
   function updateTeacher(dt) {
     const T = teacher;
+    if (amb) return updateAmb(dt);
     T.t += dt;
     T.twitch = Math.max(0, T.twitch - dt * 4);
     switch (T.state) {
       case 'writing': // 黒板に書いている（安全）
         T.chalk += dt;
         if (Math.random() < dt * 5) sfx.chalk();
+        if (T.t >= T.dur && canTrip()) {
+          // ちょっと職員室行ってくる
+          setState('leaving', 2.4);
+          trip = { feints: 0, count: 0, last: null };
+          break;
+        }
         if (T.t >= T.dur) {
           T.feint = Math.random() < feintProb();
           T.twitch = 1;
@@ -307,6 +350,12 @@ import { createView } from './scene3d.js';
         if (exposed()) return gameOver();
         if (T.t >= T.dur) setState('returning', turnDur());
         break;
+      case 'leaving': // ドアまで歩いて出ていく（安全）
+        if (T.t >= T.dur) setState('away', rand(SP.awayMin, SP.awayMax));
+        break;
+      case 'away': // 教室にいない。安心しきってしまうが……
+        if (T.t >= T.dur) startOmen();
+        break;
       case 'returning':
         T.face = 1 - clamp(T.t / T.dur, 0, 1);
         if (T.t >= T.dur) {
@@ -323,6 +372,102 @@ import { createView } from './scene3d.js';
         T.chars = 0;
         T.line++;
       }
+    }
+  }
+
+  // ───────── 後半：宮田先生びっくり登場 ─────────
+  const spLate = () => clamp((time - SP.startAt) / Math.max(1, SP.lateAt - SP.startAt), 0, 1);
+  /** いちばん手前の席にいるクラスメイト（「後ろから」の登場に使う） */
+  const frontNpc = () => npcs.filter((n) => n.state === 'seated').sort((a, b) => b.seat.z - a.seat.z)[0] || null;
+  function availKinds(except) {
+    return Object.entries(SP.kinds).filter(([k, v]) => v.on && time >= v.from && k !== except && (k !== 'behind' || frontNpc())).map(([k]) => k);
+  }
+  function canTrip() {
+    return SP.enabled && time >= SP.startAt && time - lastTripEnd >= SP.minGap && availKinds().length > 0 && Math.random() < lerp(SP.chanceStart, SP.chanceLate, spLate());
+  }
+  function startOmen() {
+    const ks = availKinds(trip?.last);
+    if (!ks.length) return endTrip();
+    let r = Math.random() * ks.reduce((a, k) => a + SP.kinds[k].weight, 0);
+    const kind = ks.find((k) => (r -= SP.kinds[k].weight) <= 0) || ks[0];
+    if (trip) trip.last = kind;
+    amb = {
+      kind,
+      phase: 'omen',
+      t: 0,
+      dur: clamp(lerp(SP.omenStart, SP.omenLate, spLate()), 0.4, 0.8), // 必ず 0.4〜0.8 秒の予兆
+      feint: !replaying && trip && trip.feints < 1 && Math.random() < SP.feintChance,
+      npc: kind === 'behind' ? frontNpc() : null,
+      look: 0,
+      broken: false,
+      tick: 0,
+    };
+  }
+  function endTrip() {
+    amb = null;
+    trip = null;
+    lastTripEnd = time;
+    teacher.face = 0;
+    setState('writing', writeDur());
+  }
+  /** 予兆の音（足音はだんだん速く） */
+  function omenSound(A, dt) {
+    A.tick -= dt;
+    if (A.tick > 0) return;
+    const p = A.t / A.dur;
+    const k = A.kind;
+    if (k === 'door' || k === 'window') (sfx.step(), (A.tick = lerp(0.24, 0.1, p)));
+    else if (k === 'locker') (sfx.rattle(), (A.tick = 0.07));
+    else if (k === 'podium') (sfx.creak(), (A.tick = 0.3));
+    else if (k === 'ceiling') (sfx.dust(), (A.tick = 0.12));
+    else (sfx.shiver(), (A.tick = 0.35));
+  }
+  const APPEAR_SFX = { door: 'bang', window: 'glass', locker: 'bang', podium: 'pop', ceiling: 'bang', behind: 'pop' };
+  function updateAmb(dt) {
+    const A = amb;
+    A.t += dt;
+    A.look = Math.min(1, A.look + dt / 0.3);
+    if (A.phase === 'omen') {
+      omenSound(A, dt);
+      if (A.t < A.dur) return;
+      A.t = 0;
+      if (A.feint) {
+        A.phase = 'feint';
+        A.dur = 1.3;
+        sfx.feint();
+      } else {
+        A.phase = 'appear';
+        A.dur = 0.22;
+        A.broken = A.kind === 'window';
+        sfx[APPEAR_SFX[A.kind]]();
+        if (A.kind === 'ceiling') sfx.pop();
+      }
+    } else if (A.phase === 'appear') {
+      if (A.t < A.dur) return;
+      // 現れた瞬間に食べていたらアウト（黒板の前の振り向きと同じ）
+      A.t = 0;
+      A.phase = 'stay';
+      A.dur = SP.stay + (A.kind === 'door' ? 0.4 : 0);
+      if (replaying) return;
+      if (exposed()) return gameOver(A.kind);
+      catchNpc();
+    } else if (A.phase === 'stay') {
+      if (replaying) {
+        if (A.t > 0.7) replayOver(A.kind);
+        return;
+      }
+      if (exposed()) return gameOver(A.kind);
+      if (A.t < A.dur) return;
+      // 後半は2か所から続けて現れることも
+      if (time >= SP.doubleFrom && trip && trip.count < 1 && Math.random() < SP.doubleChance) {
+        trip.count++;
+        startOmen();
+      } else endTrip();
+    } else if (A.t >= A.dur) {
+      // フェイント：何も出てこなかった。まだ戻ってこない
+      if (trip) trip.feints++;
+      amb = null;
+      setState('away', rand(1, 2.2));
     }
   }
 
@@ -458,7 +603,7 @@ import { createView } from './scene3d.js';
   /** カメラ：ふだんは自分の席。捕まった場面は先生→捕まった人の顔へ、ゲームオーバーは先生のブチギレ顔へ寄る */
   function camState() {
     if (cut) return cut.t < 1.3 ? { mode: 'teacher', k: 1 } : { mode: 'student', npc: cut.npc, k: 1 };
-    if (mode === 'over') return { mode: 'teacher', k: 1, dist: lerp(1.7, 1.15, clamp(overT / 0.35, 0, 1)) };
+    if (mode === 'over') return { mode: 'teacher', k: 1, dist: lerp(2.2, 1.45, clamp(overT / 0.35, 0, 1)) };
     if (mode === 'secret') return { mode: 'teacher', k: clamp(secretT / 3, 0.35, 0.8), dist: 1.6 };
     return { mode: 'play', k: 0 };
   }
@@ -474,7 +619,10 @@ import { createView } from './scene3d.js';
         writing: facing < 0.5 && (T.state === 'writing' || T.state === 'warn'),
         twitch: T.twitch,
         chalk: T.chalk,
+        present: !(amb || T.state === 'away'),
+        leave: T.state === 'leaving' ? T.t / T.dur : 0,
       },
+      amb,
       player,
       npcs,
       board: boardLines(),
@@ -506,6 +654,29 @@ import { createView } from './scene3d.js';
     if (teacher.state === 'warn') {
       const h = view.teacherHead();
       bubble(h.x + 58, h.y - 40, '……ん？');
+    }
+    if (teacher.state === 'leaving' && teacher.t < 1.8) {
+      const h = view.teacherHead();
+      bubble(clamp(h.x + 40, 110, W - 110), h.y - 40, SP.leaveLine);
+    }
+    // びっくり登場の予兆の文字（音が出せないときも気づけるように）
+    if (amb && (amb.phase === 'omen' || amb.phase === 'feint')) {
+      const f = view.ambFocus();
+      if (f) {
+        const s = amb.phase === 'omen' ? SP.kinds[amb.kind].omen : SP.kinds[amb.kind].feint;
+        const x = clamp(f.x, 70, W - 70);
+        const y = clamp(f.y - 50, 80, 560);
+        ctx.save();
+        ctx.translate(x + (amb.phase === 'omen' ? Math.sin(amb.t * 50) * 2 : 0), y);
+        ctx.rotate(-0.08);
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = 'rgba(30,20,10,0.8)';
+        ctx.font = '900 22px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeText(s, 0, 0);
+        text(s, 0, 0, 22, amb.phase === 'omen' ? '#ffe08a' : '#fff');
+        ctx.restore();
+      }
     }
     for (const n of npcs) {
       if (n.state === 'gone') continue;
@@ -643,7 +814,7 @@ import { createView } from './scene3d.js';
       ctx.fillStyle = 'rgba(120,0,0,0.12)';
       ctx.fillRect(0, 0, W, H);
     }
-    if (mode === 'play' && !cut) drawLabels();
+    if ((mode === 'play' || mode === 'replayAmb') && !cut) drawLabels();
     if ((mode === 'play' && !cut) || mode === 'title') {
       drawHint();
       drawHud();
@@ -699,9 +870,19 @@ import { createView } from './scene3d.js';
   }
 
   // ───────── 図鑑 ─────────
+  /** 演出のあとの片付け（先生を黒板の前に戻す） */
+  function resetStage() {
+    amb = null;
+    trip = null;
+    overKind = null;
+    replaying = false;
+    cut = null;
+    teacher.face = 0;
+    setState('writing', 3);
+  }
   function showZukan() {
     mode = 'title';
-    cut = null;
+    resetStage();
     show('title', false);
     show('zukan', true);
     const all = CFG.students.every((s) => zukan.has(s.id));
@@ -726,6 +907,54 @@ import { createView } from './scene3d.js';
     $('zukanNote').textContent = all
       ? '全員そろった！宮田先生から何かあるようだ…'
       : `${zukan.size} / ${CFG.students.length} 人。生き残って退出シーンを見ると解放（自分以外の人で遊ぶと、その人にも会える）`;
+    // 宮田先生の登場シーン（その登場で初めてやられると解放）
+    const kinds = Object.entries(SP.kinds).filter(([, v]) => v.on);
+    $('ambSection').hidden = !SP.enabled || !kinds.length;
+    const ag = $('ambGrid');
+    ag.innerHTML = '';
+    for (const [k, v] of kinds) {
+      const open = ambZukan.has(k);
+      const b = document.createElement('button');
+      b.className = 'face wide' + (open ? '' : ' lock');
+      const c = document.createElement('canvas');
+      c.width = c.height = 112;
+      if (open) faceCanvas(c.getContext('2d'), CFG.teacher);
+      else silhouette(c.getContext('2d'));
+      b.appendChild(c);
+      b.insertAdjacentHTML('beforeend', `<span>${open ? v.title : '？？？'}</span>`);
+      if (open) b.onclick = () => replayAmb(k);
+      ag.appendChild(b);
+    }
+    $('ambNote').textContent = `${kinds.filter(([k]) => ambZukan.has(k)).length} / ${kinds.length}。後半、先生が職員室へ行ったあとに…`;
+  }
+  /** 図鑑から先生の登場シーンを見直す */
+  function replayAmb(kind) {
+    show('zukan', false);
+    mode = 'replayAmb';
+    replaying = true;
+    const who = me || CFG.students[0];
+    npcs = [{ who, seat: SEATS[0], state: 'seated', hide: 1, eating: false, chew: 0, next: 99, walk: 0, exitAt: 0 }];
+    teacher.state = 'away';
+    trip = null;
+    startOmenOf(kind);
+  }
+  function startOmenOf(kind) {
+    const keepFrom = SP.kinds[kind].from;
+    const others = Object.keys(SP.kinds).filter((k) => k !== kind && SP.kinds[k].on);
+    for (const k of others) SP.kinds[k].on = false;
+    SP.kinds[kind].from = -1;
+    startOmen();
+    SP.kinds[kind].from = keepFrom;
+    for (const k of others) SP.kinds[k].on = true;
+  }
+  /** 見直し：やられたときの演出まで見せて図鑑へ戻る */
+  function replayOver(kind) {
+    mode = 'over';
+    overT = 0;
+    shake = 1;
+    overKind = kind;
+    angryLine = SP.kinds[kind].overLine;
+    sfx.shout();
   }
   function silhouette(g) {
     g.fillStyle = '#4a4438';
@@ -793,6 +1022,7 @@ import { createView } from './scene3d.js';
   $('retryBtn').onclick = startGame;
   $('toTitleBtn').onclick = () => {
     mode = 'title';
+    resetStage();
     show('result', false);
     show('title', true);
   };
@@ -812,6 +1042,9 @@ import { createView } from './scene3d.js';
     } else if (mode === 'secret') {
       secretT += dt;
       if (secretT > CFG.teacher.secretLines.length * 2.4 + 1.5) showZukan();
+    } else if (mode === 'replayAmb') {
+      updateAmb(dt);
+      updateNpcs(dt);
     } else if (mode === 'play' && cut) updateCut(dt);
     else if (mode === 'play') {
       time += dt;
@@ -821,7 +1054,9 @@ import { createView } from './scene3d.js';
     } else if (mode === 'over') {
       overT += dt;
       shake = Math.max(0, shake - dt * 1.2);
-      if (overT > 1.8 && !resultShown) showResult();
+      if (replaying) {
+        if (overT > 2.6) showZukan();
+      } else if (overT > 1.8 && !resultShown) showResult();
     }
     draw();
     requestAnimationFrame(frame);

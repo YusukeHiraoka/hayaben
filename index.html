@@ -27,6 +27,8 @@
   .face span { display: block; font-size: 11px; font-weight: 900; color: #2b2620; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .face.on { border-color: #e8573c; background: #ffe7c7; }
   #zukanGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 10px 0; }
+  #ambGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+  .face.wide span { white-space: normal; font-size: 10px; line-height: 1.2; }
   .face.lock { cursor: default; opacity: 0.8; }
   /* リザルトは下に出して、先生のブチギレ顔を見せる */
   .ov.low { align-items: flex-end; background: linear-gradient(transparent 40%, rgba(10,20,14,0.6)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
@@ -57,6 +59,11 @@
       <h2>退出シーン図鑑</h2>
       <div class="sub" id="zukanNote"></div>
       <div id="zukanGrid"></div>
+      <div id="ambSection">
+        <h2 style="margin-top:6px">宮田先生の登場シーン</h2>
+        <div class="sub" id="ambNote"></div>
+        <div id="ambGrid"></div>
+      </div>
       <button class="btn" id="secretBtn" hidden>隠しシーンを見る</button>
       <button class="btn gray" id="zukanBack">もどる</button>
     </div>

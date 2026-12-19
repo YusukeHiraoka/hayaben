@@ -15,6 +15,9 @@ window.HAYABEN_CONFIG = {
     offsetX: 0,
     offsetY: 0,
     scale: 1,
+    // 3Dの教室に立つ全身の写真（背景を透過した切り抜き）
+    //   height … 身長（m）。headX / headY … 写真の中の顔の中心（左上が0、右下が1の割合）。headSize … 顔のあたりの高さ（写真の高さに対する割合）
+    body: { image: './assets/faces/miyata_body.webp', height: 1.9, headX: 0.6, headY: 0.088, headSize: 0.19 },
     // 生徒を捕まえたときのセリフ（{name} が生徒の名前になる）
     catchLine: '{name}！出ていけ！',
     // ゲームオーバーの怒鳴りセリフ（ランダムに1つ）
@@ -52,6 +55,36 @@ window.HAYABEN_CONFIG = {
 
   // 黒板に書かれていく文字
   boardLines: ['第3章　二次関数', 'y = ax² + bx + c', '頂点 (p, q)', 'y = a(x − p)² + q', '軸は x = p', '※テストに出る'],
+
+  // 後半の「宮田先生びっくり登場」
+  // startAt 秒をすぎると、板書のあとに ときどき先生が職員室へ出ていき、どこかから突然戻ってくる
+  surprise: {
+    enabled: true, // false で出なくなる
+    startAt: 90, // 出始める時刻（秒）
+    leaveLine: 'ちょっと職員室行ってくる',
+    chanceStart: 0.25, // 板書のあとに出ていく確率（出始め）
+    chanceLate: 0.6, // 〃（lateAt 秒のころ）
+    lateAt: 240,
+    minGap: 10, // 前に戻ってきてから、次に出ていくまでの最短の秒数
+    awayMin: 2.5, // 出ていっている（安心できる）時間
+    awayMax: 5.5,
+    omenStart: 0.8, // 予兆の長さ（出始め）。だんだん omenLate へ短くなる（0.4〜0.8 秒）
+    omenLate: 0.4,
+    stay: 1.3, // 現れてからこっちを見ている時間
+    feintChance: 0.3, // 予兆だけで何も出てこない確率
+    doubleFrom: 150, // この秒をすぎると、2か所から続けて現れることがある
+    doubleChance: 0.35,
+    // 登場の種類。on：出すか、from：出始める秒、weight：出やすさ、title：図鑑の名前
+    // omen：予兆の文字、feint：フェイントのときの文字、overLine：やられたときの怒鳴りセリフ
+    kinds: {
+      door: { on: true, from: 90, weight: 1, title: '廊下から全力疾走', omen: 'コツ…コツ…', feint: '……通りすぎた', overLine: '廊下まで匂っとるぞ！！' },
+      window: { on: true, from: 100, weight: 1, title: '窓ガラスを突き破る', omen: 'タッタッタッ…', feint: 'ハトだった', overLine: '窓の外から丸見えだ！！' },
+      locker: { on: true, from: 110, weight: 1, title: '掃除用具入れから', omen: 'ガタガタッ', feint: 'モップが倒れただけ', overLine: 'ずっと中から見とったぞ！！' },
+      podium: { on: true, from: 120, weight: 1, title: '教卓の下から', omen: 'ギシ…', feint: 'ネコ？', overLine: '教卓の下は先生の特等席だ！！' },
+      ceiling: { on: true, from: 135, weight: 0.8, title: '天井からぶら下がる', omen: 'パラパラ…', feint: 'ネズミだった', overLine: '上から全部見えとるわ！！' },
+      behind: { on: true, from: 150, weight: 0.8, title: 'クラスメイトの後ろから', omen: 'ゾクッ…', feint: 'くしゃみだった', overLine: '先生はどこにでもおるぞ！！' },
+    },
+  },
 
   // 難しさ（秒）
   difficulty: {
