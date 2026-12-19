@@ -20,6 +20,12 @@
   .btn { font: inherit; font-weight: 900; font-size: 18px; border: 0; border-radius: 14px; padding: 12px 22px; margin: 6px 4px; cursor: pointer;
     background: #e8573c; color: #fff; box-shadow: 0 5px 0 #a33a24; touch-action: manipulation; }
   .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #a33a24; }
+  .btn:disabled { background: #b9b2a3; box-shadow: 0 5px 0 #8c8576; }
+  #pick { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 8px 0; }
+  .face { font: inherit; border: 3px solid transparent; border-radius: 14px; background: #ece3cd; padding: 4px 2px; cursor: pointer; touch-action: manipulation; }
+  .face canvas { width: 100%; max-width: 56px; aspect-ratio: 1; display: block; margin: 0 auto; }
+  .face span { display: block; font-size: 11px; font-weight: 900; color: #2b2620; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .face.on { border-color: #e8573c; background: #ffe7c7; }
   .btn.gray { background: #7d8a80; box-shadow: 0 5px 0 #4f5a52; }
 </style>
 </head>
@@ -32,6 +38,8 @@
       <h1>ミヤタカンタに<br>バレずに早弁せよ</h1>
       <div class="sub">先生が黒板を向いているあいだに弁当を食べよう。<br>振り向いたときに食べていたらアウト！</div>
       <div style="margin:10px 0 4px;font-weight:900">スマホ：ボタン長押し ／ PC：スペースかマウス長押し</div>
+      <div style="margin-top:8px;font-weight:900">自分はだれ？</div>
+      <div id="pick"></div>
       <button class="btn" id="startBtn">スタート</button>
     </div>
   </div>
