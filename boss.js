@@ -499,13 +499,12 @@ export function createBoss(api) {
   /** スキル［STG］が始まった瞬間 */
   function skillStart(id) {
     if (!S || S.phase !== 'fight') return;
-    if (id === 'kano' && S.allies.length) S.allies[Math.floor(Math.random() * S.allies.length)].power = 3; // 仲間1人の攻撃力アップ
+    if (id === 'kano') S.inv = Math.max(S.inv, CFG.skills.list.kano.stgInv ?? 3); // 3位の実力：しばらく無敵
     if (id === 'fujita') ((S.dash = 1.2), (S.inv = Math.max(S.inv, 1.2))); // バイクで突進
     if (id === 'okada') S.ghost = CFG.skills.list.okada.ghostSec ?? 3; // 当たり判定が消える
   }
   function skillEnd(id) {
     if (!S) return;
-    if (id === 'kano') for (const a of S.allies) a.power = 1;
     if (id === 'hoshino' && S.phase === 'fight') {
       // 流れ星がボスに落ちて大ダメージ
       S.star = 1.2;

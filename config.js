@@ -92,52 +92,54 @@ window.HAYABEN_CONFIG = {
   // startAt 秒をすぎると、板書のあとに先生が職員室へ出ていき、どこかから突然戻ってくる
   surprise: {
     enabled: true, // false で出なくなる
-    startAt: 15, // 最初の退出はこの秒をすぎた最初の板書のあと（だいたい 25〜35 秒）
+    startAt: 12, // 最初の退出はこの秒をすぎた最初の板書のあと
     leaveLine: 'ちょっと職員室行ってくる',
     banner: '先生の様子がおかしい…',
     bannerSub: 'どこから戻ってくるか分からない！',
-    chanceStart: 0.45, // 板書のあとに出ていく確率（出始め）
+    chanceStart: 0.8, // 板書のあとに出ていく確率（出始め）
     chanceLate: 0.95, // 〃（lateAt 秒のころ。0.95 ならほぼ毎回）
     lateAt: 40,
-    minGap: 4, // 前に戻ってきてから、次に出ていくまでの最短の秒数
+    minGap: 2.5, // 前に戻ってきてから、次に出ていくまでの最短の秒数
     awayMin: 1.5, // 出ていっている（安心できる）時間
     awayMax: 3.5,
     omenStart: 0.8, // 予兆の長さ（出始め）。hardAt 秒にかけて omenLate へ短くなる（0.4〜0.8 秒）
     omenLate: 0.4,
-    hardAt: 180, // 予兆の短さ・連続登場・同時登場がいちばん厳しくなる秒
+    hardAt: 110, // 予兆の短さ・連続登場・同時登場がいちばん厳しくなる秒
     stay: 1.3, // 現れてからこっちを見ている時間
     feintChance: 0.25, // 予兆だけで何も出てこない確率
-    doubleFrom: 45, // この秒をすぎると、続けてもう1か所から現れることがある
+    doubleFrom: 35, // この秒をすぎると、続けてもう1か所から現れることがある
     doubleChance: 0.15, // 〃の確率（出始め）。hardAt 秒にかけて doubleChanceLate へ
     doubleChanceLate: 0.5,
-    dualFrom: 60, // この秒をすぎると、2か所で同時に予兆が起きる（片方はフェイント）
+    unseenChainChance: 0.75, // まだ出ていない登場が残っているとき、続けて別の場所から現れる確率
+    unseenChainMax: 3, // 〃 1回の退出で続けて現れる最大回数
+    dualFrom: 45, // この秒をすぎると、2か所で同時に予兆が起きる（片方はフェイント）
     dualChance: 0.15, // 〃の確率（出始め）。hardAt 秒にかけて dualChanceLate へ
     dualChanceLate: 0.55,
     // 登場の種類。on：出すか、from：出始める秒、weight：出やすさ、title：図鑑の名前
     // omen：予兆の文字、feint：フェイントのときの文字、overLine：やられたときの怒鳴りセリフ
     kinds: {
-      door: { on: true, from: 25, weight: 1, title: 'ドアを蹴破ってスライディング', omen: 'ダッダッダッ…', feint: '……通りすぎた', overLine: '廊下まで匂っとるぞ！！' },
-      window: { on: true, from: 30, weight: 1, title: '窓ガラスにダイブ', omen: 'タタタタタッ！', feint: 'ハトだった', overLine: '窓の外から丸見えだ！！' },
-      locker: { on: true, from: 25, weight: 1, title: '掃除用具入れから', omen: 'ガタガタッ', feint: 'モップが倒れただけ', overLine: 'ずっと中から見とったぞ！！' },
-      podium: { on: true, from: 35, weight: 1, title: '教卓の下から', omen: 'ギシ…', feint: 'ネコ？', overLine: '教卓の下は先生の特等席だ！！' },
-      ceiling: { on: true, from: 40, weight: 0.8, title: '天井からぶら下がる', omen: 'パラパラ…', feint: 'ネズミだった', overLine: '上から全部見えとるわ！！' },
-      behind: { on: true, from: 45, weight: 0.8, title: 'クラスメイトの後ろから', omen: 'ゾクッ…', feint: 'くしゃみだった', overLine: '先生はどこにでもおるぞ！！' },
-      board: { on: true, from: 50, weight: 1, title: '黒板を突き破る', omen: 'ピキ…ピキピキ…', feint: 'チョークの跡だった', overLine: '黒板の中から見とったぞ！！' },
-      bento: { on: true, from: 60, weight: 0.9, title: '自分の弁当箱から', omen: 'カタカタ…', feint: 'ウインナーが跳ねただけ', overLine: 'その弁当、先生が入っとるぞ！！' },
-      desk: { on: true, from: 55, weight: 0.9, title: '自分の机の下から', omen: 'ガタッ！', feint: '貧乏ゆすりだった', overLine: 'ずっと足元におったぞ！！' },
-      giant: { on: true, from: 70, weight: 0.7, title: '窓いっぱいの巨大な顔', omen: '……暗い？', feint: '雲だった', overLine: '外から全部見えとるわ！！！' },
-      clone: { on: true, from: 80, weight: 0.8, title: '分身の術', omen: 'シュシュシュッ', feint: '残像だった', overLine: '本物はこの私だ！！' },
-      floor: { on: true, from: 90, weight: 0.8, title: '床を突き破って生えてくる', omen: 'ミシミシ…', feint: '床がきしんだだけ', overLine: '下の階から匂ったぞ！！' },
-      clock: { on: true, from: 100, weight: 0.7, title: '時計の中から', omen: 'チクタクチクタク!?', feint: '電池切れだった', overLine: '時間は止まらんぞ！！' },
-      rope: { on: true, from: 110, weight: 0.8, title: '忍者のようにロープで', omen: 'スルスル…', feint: 'クモの糸だった', overLine: '天井裏は先生の通り道だ！！' },
+      door: { on: true, from: 15, weight: 1, title: 'ドアを蹴破ってスライディング', omen: 'ダッダッダッ…', feint: '……通りすぎた', overLine: '廊下まで匂っとるぞ！！' },
+      window: { on: true, from: 21, weight: 1, title: '窓ガラスにダイブ', omen: 'タタタタタッ！', feint: 'ハトだった', overLine: '窓の外から丸見えだ！！' },
+      locker: { on: true, from: 18, weight: 1, title: '掃除用具入れから', omen: 'ガタガタッ', feint: 'モップが倒れただけ', overLine: 'ずっと中から見とったぞ！！' },
+      podium: { on: true, from: 24, weight: 1, title: '教卓の下から', omen: 'ギシ…', feint: 'ネコ？', overLine: '教卓の下は先生の特等席だ！！' },
+      ceiling: { on: true, from: 28, weight: 0.8, title: '天井からぶら下がる', omen: 'パラパラ…', feint: 'ネズミだった', overLine: '上から全部見えとるわ！！' },
+      behind: { on: true, from: 32, weight: 0.8, title: 'クラスメイトの後ろから', omen: 'ゾクッ…', feint: 'くしゃみだった', overLine: '先生はどこにでもおるぞ！！' },
+      board: { on: true, from: 36, weight: 1, title: '黒板を突き破る', omen: 'ピキ…ピキピキ…', feint: 'チョークの跡だった', overLine: '黒板の中から見とったぞ！！' },
+      bento: { on: true, from: 44, weight: 0.9, title: '自分の弁当箱から', omen: 'カタカタ…', feint: 'ウインナーが跳ねただけ', overLine: 'その弁当、先生が入っとるぞ！！' },
+      desk: { on: true, from: 40, weight: 0.9, title: '自分の机の下から', omen: 'ガタッ！', feint: '貧乏ゆすりだった', overLine: 'ずっと足元におったぞ！！' },
+      giant: { on: true, from: 48, weight: 0.7, title: '窓いっぱいの巨大な顔', omen: '……暗い？', feint: '雲だった', overLine: '外から全部見えとるわ！！！' },
+      clone: { on: true, from: 52, weight: 0.8, title: '分身の術', omen: 'シュシュシュッ', feint: '残像だった', overLine: '本物はこの私だ！！' },
+      floor: { on: true, from: 57, weight: 0.8, title: '床を突き破って生えてくる', omen: 'ミシミシ…', feint: '床がきしんだだけ', overLine: '下の階から匂ったぞ！！' },
+      clock: { on: true, from: 62, weight: 0.7, title: '時計の中から', omen: 'チクタクチクタク!?', feint: '電池切れだった', overLine: '時間は止まらんぞ！！' },
+      rope: { on: true, from: 67, weight: 0.8, title: '忍者のようにロープで', omen: 'スルスル…', feint: 'クモの糸だった', overLine: '天井裏は先生の通り道だ！！' },
     },
   },
 
   // ゲーム全体の段階（秒）。びっくり登場の始まりは surprise.startAt
   // URL に ?stage=surprise / patrol / tps / boss をつけると、その段階から始められる（ボス戦は ?allies=5 で仲間の人数も）
   stages: {
-    patrolAt: 60, // 見回りモードが始まる
-    tpsAt: 105, // 最終決戦（TPS視点）が始まる
+    patrolAt: 75, // 見回りモードが始まる
+    tpsAt: 115, // 最終決戦（TPS視点）が始まる
     tpsDuration: 35, // TPSでこの秒数を生き残るとラスボス戦
   },
 
@@ -154,7 +156,7 @@ window.HAYABEN_CONFIG = {
       satake: { name: '軍艦握りフェイント', duration: 6, desc: '回転寿司みさきの腕前。軍艦を握って「へいお待ち！」と客に出すふりをして自分で食べる。発動中は振り向かれても1回セーフ。軍艦1個で大きく食べ進む。［STG］軍艦を横に広がる弾で撃つ', overLine: '客に出すやつです！', dodgeLine: '……ん？握ってるだけか', boost: 0.5 },
       endo: { name: 'はま寿司タイム', duration: 8, desc: '机にミニ回転レーン。「ピンポーン」で皿が届く。皿が手元に来た瞬間に長押しすると1皿でぐっと食べ進む。［STG］皿を手裏剣のように投げる', overLine: 'ご注文の品です！', dodgeLine: '……ん？気のせいか', plate: 0.3, plateEvery: 1.2 },
       yuta: { name: 'ニートタイム', duration: 7, desc: '画面が色あせて「zzz…」。先生の動きが全部スローになる。お土産のお菓子も食べられて、食べるのも速い。［STG］ボスの弾がスロー', overLine: '働いたら負けなんで', dodgeLine: '……なんか眠いな', slow: 0.4, eatMul: 1.5 },
-      kano: { name: '個別指導', duration: 8, desc: '近くのクラスメイト1人に弁当を分けて指導。その人は次に捕まるはずの1回を回避。自分の食べる速さも上がる。［STG］仲間1人の攻撃力が大きく上がる', overLine: 'これは指導の一環です！', dodgeLine: '……ん？教えてるだけか', eatMul: 1.8 },
+      kano: { name: '過去3位をとった実力者', title: '定期テスト最高3位の実力者', duration: 5, gaugeMul: 0.67, desc: '定期テスト最高3位の実力者。5秒間、何をしても宮田先生にバレない（振り向き・見回り・びっくり登場・分身、全部）。強いぶんゲージがたまりにくい。［STG］3秒間無敵', overLine: '3位の実力、なめないでください！', dodgeLine: '……さすが3位だ', stgInv: 3 },
       yusuke: { name: '集団授業', duration: 8, desc: 'クラス全員に「早弁の解き方」を授業。席にいる全員がしばらく捕まらない。人数が多いほど自分の食べる速さも上がる。［STG］仲間全員の連射が速くなる', overLine: '今は授業中なんで！', dodgeLine: '……ん？自習か', eatPerPerson: 0.15 },
       fujita: { name: 'バイク', duration: 5, desc: '窓の外でエンジンを「ブォンブォン！」。先生が窓を見に行く（その間は安全）。バイク便で弁当が1個ぶん届く。TPSではバイクで高速移動。［STG］バイクで突進して通り道の弾を消す', overLine: 'エンジンかけっぱなしでした！', dodgeLine: 'うるさいバイクだな……', tpsSpeed: 2.2 },
       miyazato: { name: '中華街モード', duration: 8, desc: '赤い提灯が下がり、肉まん・小籠包・餃子・ごま団子が次々に出る。続けて食べるとコンボでボーナス。［STG］小籠包を連射し、ときどき大きな肉まん弾', overLine: '横浜の味です！', dodgeLine: '……ん？いい匂いがするな', comboEvery: 0.8, comboBonus: 0.08 },
@@ -184,7 +186,7 @@ window.HAYABEN_CONFIG = {
     quickTurnOmen: 0.5, // クルッと振り向く前の予兆（「!?」が出る秒数）
     walkMin: 8, // 見回りを続ける秒数
     walkMax: 14,
-    boardChance: 0.35, // 見回りのあとに黒板の前へ戻る確率（戻ったら少し板書して、また見回り）
+    boardChance: 0.5, // 見回りのあとに黒板の前へ戻る確率（戻ったら少し板書して、また見回り）
     warnDist: 1.0, // 扇形のふちからこの距離（m）より近いと、ふちが点滅する
     npcCatchGap: 8, // クラスメイトが視界で捕まったあと、次に捕まるまでの最短の秒数
   },

@@ -1,7 +1,7 @@
 // ミヤタカンタにバレずに早弁せよ（本体）
 // 教室・先生・クラスメイトは scene3d.js（Three.js）で3Dに描き、文字や演出はその上の 2D キャンバス（縦長 360×640 の座標）に重ねる
-import { createView } from './scene3d.js?v=20261219m';
-import { createBoss } from './boss.js?v=20261219m';
+import { createView } from './scene3d.js?v=20261219o';
+import { createBoss } from './boss.js?v=20261219o';
 (() => {
   'use strict';
   const CFG = window.HAYABEN_CONFIG;
@@ -249,6 +249,7 @@ import { createBoss } from './boss.js?v=20261219m';
   let amb = null; // いま起きている登場 { kind, phase: omen|appear|stay|feint, t, dur, feint, npc, look, broken, tick }
   let trip = null; // 職員室へ出ていってから戻るまで { feints, count, last }
   let lastTripEnd = -999;
+  const seenKinds = new Set(); // この回にもう出た登場（まだの登場を優先して、全種類が見られるようにする）
   let tauntAt = 0; // 次に遠藤が「ほらこいよ」と言う時刻
   let hallT = 0; // 廊下から声が聞こえている残り時間
   let overKind = null; // どこから現れた先生にやられたか（黒板の前なら null）
@@ -287,6 +288,7 @@ import { createBoss } from './boss.js?v=20261219m';
     amb = amb2 = null;
     trip = null;
     lastTripEnd = -999;
+    seenKinds.clear();
     overKind = null;
     replaying = false;
     tauntAt = rand(HV.firstMin ?? 10, HV.firstMax ?? 20); // 最初の1回は必ずこのあいだに
@@ -481,7 +483,7 @@ import { createBoss } from './boss.js?v=20261219m';
       case 'writing': // 黒板に書いている（安全）
         T.chalk += dt;
         if (Math.random() < dt * 5) sfx.chalk();
-        if (T.t >= T.dur && inPatrolEra() && (!patrolStarted || Math.random() > (PT.boardChance ?? 0.35))) {
+        if (T.t >= T.dur && inPatrolEra() && !(SP.enabled && unseenLeft() && time - lastTripEnd >= SP.minGap) && (!patrolStarted || Math.random() > (PT.boardChance ?? 0.35))) {
           startPatrol(); // 教卓を離れて見回り（見回りの時代はこれがいちばん多い）
           break;
         }
@@ -559,12 +561,18 @@ import { createBoss } from './boss.js?v=20261219m';
   function availKinds(except) {
     return Object.entries(SP.kinds).filter(([k, v]) => v.on && time >= v.from && k !== except && (k !== 'behind' || frontNpc())).map(([k]) => k);
   }
+  /** まだこの回に出ていない登場が、もう出せる状態で残っているか */
+  const unseenLeft = () => availKinds().some((k) => !seenKinds.has(k));
   function canTrip() {
-    return SP.enabled && time >= SP.startAt && time - lastTripEnd >= SP.minGap && availKinds().length > 0 && (lastTripEnd < 0 || Math.random() < lerp(SP.chanceStart, SP.chanceLate, spLate())); // 最初の1回は必ず
+    // まだ出ていない登場が残っている間は必ず出ていく（全種類を見られるように）
+    return SP.enabled && time >= SP.startAt && time - lastTripEnd >= SP.minGap && availKinds().length > 0 && (lastTripEnd < 0 || unseenLeft() || Math.random() < lerp(SP.chanceStart, SP.chanceLate, spLate())); // 最初の1回は必ず
   }
   function startOmen() {
-    const ks = availKinds(trip?.last);
-    if (!ks.length) return endTrip();
+    const all = availKinds(trip?.last);
+    if (!all.length) return endTrip();
+    // まだ出ていない登場を優先する（出始めの早いものから順に）。全部出たあとは重みでランダム
+    const fresh = all.filter((k) => !seenKinds.has(k)).sort((a, b) => SP.kinds[a].from - SP.kinds[b].from);
+    const ks = fresh.length ? [fresh[0]] : all;
     let r = Math.random() * ks.reduce((a, k) => a + SP.kinds[k].weight, 0);
     const kind = ks.find((k) => (r -= SP.kinds[k].weight) <= 0) || ks[0];
     if (trip) trip.last = kind;
@@ -667,8 +675,13 @@ import { createBoss } from './boss.js?v=20261219m';
       }
       if (exposed()) return detected(A.kind);
       if (A.t < A.dur) return;
+      seenKinds.add(A.kind);
+      // まだ出ていない登場が残っていれば、続けて別の場所から現れやすい（全種類を見られるように）
+      const unseen = availKinds(A.kind).some((k) => !seenKinds.has(k));
+      const chain = unseen ? (SP.unseenChainChance ?? 0.6) : lerp(SP.doubleChance, SP.doubleChanceLate ?? SP.doubleChance, spHard());
+      const maxChain = unseen ? (SP.unseenChainMax ?? 2) : 1;
       // 後半は2か所から続けて現れることも
-      if (time >= SP.doubleFrom && trip && trip.count < 1 && Math.random() < lerp(SP.doubleChance, SP.doubleChanceLate ?? SP.doubleChance, spHard())) {
+      if ((unseen || time >= SP.doubleFrom) && trip && trip.count < maxChain && Math.random() < chain) {
         trip.count++;
         startOmen();
       } else endTrip();
@@ -844,8 +857,19 @@ import { createBoss } from './boss.js?v=20261219m';
     }
   }
   /** 見つかった（スキルで1回かわせるときはかわす） */
+  let kanoSayT = 0; // 加納のスキルで見逃されたセリフを出しすぎないように
   function detected(kind) {
     if (skill.grace > 0 || skill.freeze > 0) return; // かわした直後・流れ星に見とれている間
+    if (skillOn('kano')) {
+      // 定期テスト最高3位の実力者：何をしてもバレない
+      if (performance.now() > kanoSayT) {
+        kanoSayT = performance.now() + 1500;
+        say(mySkill().dodgeLine || '……さすが3位だ', 1.6);
+        fx('見逃された！', W / 2, 380);
+      }
+      if (tp) tp.sus = Math.min(tp.sus, 0.3);
+      return;
+    }
     if (skill.shield > 0 && skill.t > 0) {
       skill.shield--;
       skill.grace = 1.6;
@@ -996,7 +1020,7 @@ import { createBoss } from './boss.js?v=20261219m';
       }
     }
     if (seenNow && exposed()) return detected('tpsSeen');
-    tp.sus = clamp(tp.sus + (seenNow && !skillOn('okada') ? TP.susUp ?? 0.7 : -(TP.susDown ?? 0.4)) * dt, 0, 1);
+    tp.sus = clamp(tp.sus + (seenNow && !skillOn('okada') && !skillOn('kano') ? TP.susUp ?? 0.7 : -(TP.susDown ?? 0.4)) * dt, 0, 1);
     if (tp.sus >= 1) {
       tp.focus = tp.focus || tp.clones[0];
       return detected('tpsSus');
@@ -1261,6 +1285,7 @@ import { createBoss } from './boss.js?v=20261219m';
   const skillReady = () => !!mySkill() && skill.gauge >= 1 && skill.t <= 0 && skill.cut <= 0 && !stageIntro && (stagePhase !== 'boss' || boss.phase() === 'fight'); // 登場演出の間は使えない
   function addGauge(v) {
     if (!mySkill() || skill.t > 0 || skill.cut > 0) return;
+    v *= mySkill().gaugeMul ?? 1; // キャラごとのたまりやすさ（加納は強いのでたまりにくい）
     const was = skill.gauge;
     skill.gauge = Math.min(1, skill.gauge + v);
     if (was < 1 && skill.gauge >= 1) sfx.ready();
@@ -1314,11 +1339,7 @@ import { createBoss } from './boss.js?v=20261219m';
       addEat(S.boost ?? 0.5); // 軍艦1個で大きく食べ進む
       fx('へいお待ち！', W / 2, 420);
     }
-    if (id === 'kano') {
-      // 近くのクラスメイト1人を指導：次に捕まるはずの1回を回避
-      const n = npcs.filter((n) => n.state === 'seated' && !n.saved).sort((a, b) => Math.hypot(a.seat.x, a.seat.z) - Math.hypot(b.seat.x, b.seat.z))[0];
-      if (n) ((n.saved = true), fx(`${n.who.name}を個別指導！`));
-    }
+    if (id === 'kano') fx('定期テスト最高3位の実力者！', W / 2, 260);
     if (id === 'yusuke') fx('早弁の解き方、教えます！');
     if (id === 'fujita') {
       fx('ブォンブォン！', 80, 220);
@@ -1795,6 +1816,15 @@ import { createBoss } from './boss.js?v=20261219m';
         ctx.fillStyle = 'rgba(190,180,160,0.35)';
         ctx.fillRect(0, 0, W, H);
         for (let i = 0; i < 3; i++) text('z', 250 + i * 18, 420 - ((now * 30 + i * 22) % 70), 14 + i * 5, 'rgba(80,80,120,0.8)');
+      }
+      if (skillOn('kano')) {
+        // 金色のオーラと残り秒数
+        const gg = ctx.createRadialGradient(W / 2, H / 2, 140, W / 2, H / 2, 440);
+        gg.addColorStop(0, 'rgba(255,215,80,0)');
+        gg.addColorStop(1, `rgba(255,200,40,${0.4 + 0.12 * Math.sin(now * 8)})`);
+        ctx.fillStyle = gg;
+        ctx.fillRect(0, 0, W, H);
+        text(`3位の実力 あと${skill.t.toFixed(1)}秒`, W / 2, 600, 15, '#b8860b');
       }
       if (skillOn('okada')) {
         ctx.fillStyle = 'rgba(200,220,255,0.18)';
