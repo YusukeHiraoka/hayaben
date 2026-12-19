@@ -34,6 +34,7 @@
   const teacher = { state: 'writing', t: 0, dur: 3, feint: false, face: 0, chalk: 0, line: 0, chars: 0, twitch: 0 };
   const player = { holding: false, cover: 1, eat: 0, count: 0, chew: 0 };
   let me = null; // プレイヤーに選んだ生徒
+  let pickReady = false; // 選択ボタンを作れるようになったか
   let npcs = []; // クラスメイト
   let cut = null; // 「出ていけ！」の場面 { npc, t }
   let banner = null; // 画面の真ん中に出す大きな文字 { text, sub, t }
@@ -285,11 +286,38 @@
     for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
     return `hsl(${h},55%,62%)`;
   }
-  /** 顔（丸）。今は名前入りの仮の丸 */
+  // ───────── 顔写真 ─────────
+  // 読み込めた写真だけ使う。見つからないときは名前入りの仮の丸のまま（止まらない）
+  const faces = new Map();
+  for (const who of [CFG.teacher, ...CFG.students]) {
+    const img = new Image();
+    img.onload = () => {
+      faces.set(who, img);
+      if (mode === 'title' && pickReady) buildPick(); // 選択ボタンの顔も写真にする
+    };
+    img.onerror = () => console.warn(`顔写真が見つかりません：${who.image}（仮の丸で表示します）`);
+    img.src = who.image;
+  }
+
+  /** 顔（丸く切り抜いた写真）。写真の位置と大きさは config の offsetX / offsetY / scale で合わせる */
   function drawFace(who, x, y, r) {
     circle(x, y, r + 1.5, '#2b2620');
-    circle(x, y, r, nameColor(who.name));
-    text(who.name, x, y, Math.max(7, r * 0.42), '#fff');
+    const img = faces.get(who);
+    if (!img) {
+      circle(x, y, r, nameColor(who.name));
+      text(who.name, x, y, Math.max(7, r * 0.42), '#fff');
+      return;
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.clip();
+    // 丸に収まるように短い辺を直径に合わせ、scale 倍してから offset だけずらす（顔の半径に対する割合）
+    const k = ((2 * r) / Math.min(img.width, img.height)) * (who.scale || 1);
+    const w = img.width * k;
+    const h = img.height * k;
+    ctx.drawImage(img, x - w / 2 + (who.offsetX || 0) * r, y - h / 2 + (who.offsetY || 0) * r, w, h);
+    ctx.restore();
   }
 
   /** 別のキャンバスに顔を描く（タイトルの選択ボタン用） */
@@ -622,6 +650,10 @@
     const x = 180 + (Math.random() - 0.5) * 8 * shake;
     const y = lerp(128, 280, k);
     drawFace(CFG.teacher, x, y, r);
+    // ブチギレ：顔を赤く
+    ctx.globalCompositeOperation = 'multiply';
+    circle(x, y, r, `rgba(255,${Math.round(lerp(255, 120, k))},${Math.round(lerp(255, 110, k))},1)`);
+    ctx.globalCompositeOperation = 'source-over';
     // 怒りマーク
     if (k > 0.6) {
       ctx.strokeStyle = '#e8273c';
@@ -696,6 +728,7 @@
     $('startBtn').disabled = !me;
     $('startBtn').textContent = me ? `${me.name}でスタート` : '自分を選んでね';
   }
+  pickReady = true;
   buildPick();
   $('startBtn').onclick = () => me && startGame();
   $('retryBtn').onclick = startGame;
