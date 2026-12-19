@@ -1,6 +1,6 @@
 // ミヤタカンタにバレずに早弁せよ（本体）
 // 教室・先生・クラスメイトは scene3d.js（Three.js）で3Dに描き、文字や演出はその上の 2D キャンバス（縦長 360×640 の座標）に重ねる
-import { createView } from './scene3d.js?v=20261219h';
+import { createView } from './scene3d.js?v=20261219i';
 (() => {
   'use strict';
   const CFG = window.HAYABEN_CONFIG;
@@ -296,7 +296,21 @@ import { createView } from './scene3d.js?v=20261219h';
     Object.assign(skill, { gauge: URLP.get('skill') === 'full' ? 1 : 0, t: 0, cut: 0, flash: 0 }); // ?skill=full で満タンから
     stagePhase = 'class';
     stageIntro = null;
+    pat = null;
+    fans = [];
+    patrolStarted = false;
+    npcCatchAt = 0;
+    seenNow = nearNow = false;
+    sayLine = null;
+    stageBanners = new Set();
     show('title', false);
+    // ?stage=surprise / patrol / tps / boss：その段階から始める（それまでに捕まるはずの人は退出済み）
+    const jump = { surprise: SP.startAt, patrol: ST.patrolAt, tps: ST.tpsAt, boss: ST.tpsAt + ST.tpsDuration }[URLP.get('stage')];
+    if (jump != null) {
+      time = Math.max(0, jump - 0.3);
+      for (const n of npcs) if (n.exitAt < time) n.state = 'gone';
+      setState('writing', 0.5);
+    }
     show('result', false);
     resultShown = false;
   }
@@ -310,8 +324,9 @@ import { createView } from './scene3d.js?v=20261219h';
     shake = 1;
     player.holding = false;
     overKind = kind;
-    angryLine = kind ? SP.kinds[kind].overLine : CFG.teacher.angryLines[Math.floor(Math.random() * CFG.teacher.angryLines.length)];
-    if (kind && !replaying && !ambZukan.has(kind)) {
+    const OVER = { patrol: PT.overLine, tpsSeen: TP.overSeen, tpsBump: TP.overBump, tpsSus: TP.overSus };
+    angryLine = (kind && (SP.kinds[kind]?.overLine || OVER[kind])) || CFG.teacher.angryLines[Math.floor(Math.random() * CFG.teacher.angryLines.length)];
+    if (kind && SP.kinds[kind] && !replaying && !ambZukan.has(kind)) {
       ambZukan.add(kind);
       save('hayaben.ambush', [...ambZukan]);
       newUnlocks.push(`先生「${SP.kinds[kind].title}」`);
@@ -384,7 +399,8 @@ import { createView } from './scene3d.js?v=20261219h';
         T.state === 'watching' ||
         T.state === 'turning' ||
         (T.state === 'warn' && (p === '慎重' || (p === 'ふつう' && T.t > 0.15))) ||
-        (amb && amb.phase !== 'feint' && (amb.phase !== 'omen' || p === '慎重' || amb.t > 0.15));
+        (amb && amb.phase !== 'feint' && (amb.phase !== 'omen' || p === '慎重' || amb.t > 0.15)) ||
+        fans.some((f) => inFan(f, n.seat.x, n.seat.z + 0.42, p === '慎重' ? 1.6 : p === 'ふつう' ? 0.9 : 0.5));
       const want = n.eating && (time >= n.exitAt || !danger);
       if (want) {
         n.hide = Math.max(0, n.hide - dt / 0.1);
@@ -394,9 +410,9 @@ import { createView } from './scene3d.js?v=20261219h';
   }
 
   /** 先生が振り向き終わった：時刻を過ぎたクラスメイトを1人捕まえる */
-  function catchNpc() {
-    const due = npcs.filter((n) => n.state === 'seated' && time >= n.exitAt).sort((a, b) => a.exitAt - b.exitAt)[0];
-    if (!due) return;
+  function catchNpc(who = null) {
+    const due = who || npcs.filter((n) => n.state === 'seated' && time >= n.exitAt).sort((a, b) => a.exitAt - b.exitAt)[0];
+    if (!due || cut) return;
     cut = { npc: due, t: 0 };
     player.holding = false;
     sfx.caught();
@@ -422,7 +438,7 @@ import { createView } from './scene3d.js?v=20261219h';
     cut = null;
     anger = Math.min(1, anger + D.angerPerCatch);
     // 戻ったら先生は黒板に向き直っている（先生へのズームはしない）
-    if (!amb) {
+    if (!amb && teacher.state !== 'patrol') {
       teacher.face = 0;
       setState('writing', writeDur());
     }
@@ -446,6 +462,10 @@ import { createView } from './scene3d.js?v=20261219h';
       case 'writing': // 黒板に書いている（安全）
         T.chalk += dt;
         if (Math.random() < dt * 5) sfx.chalk();
+        if (T.t >= T.dur && inPatrolEra() && (!patrolStarted || Math.random() > (PT.boardChance ?? 0.35))) {
+          startPatrol(); // 教卓を離れて見回り（見回りの時代はこれがいちばん多い）
+          break;
+        }
         if (T.t >= T.dur && canTrip()) {
           // ちょっと職員室行ってくる
           setState('leaving', 2.4);
@@ -487,6 +507,9 @@ import { createView } from './scene3d.js?v=20261219h';
         break;
       case 'away': // 教室にいない。安心しきってしまうが……
         if (T.t >= T.dur) startOmen();
+        break;
+      case 'patrol':
+        updatePatrol(dt);
         break;
       case 'returning':
         T.face = 1 - clamp(T.t / T.dur, 0, 1);
@@ -634,6 +657,193 @@ import { createView } from './scene3d.js?v=20261219h';
       amb = amb2 = null;
       setState('away', rand(1, 2.2));
     }
+  }
+
+  // ───────── 見回りモード：先生が通路を歩き、床の赤い扇形が視界 ─────────
+  const PT = CFG.patrol || {};
+  const TP = CFG.tps || {};
+  const ST = CFG.stages || {};
+  const DEG = Math.PI / 180;
+  const TEACHER_Z = -5.95; // 黒板の前（scene3d.js と同じ）
+  const AX = [-2.6, -1.25, 0, 1.25, 2.6]; // 縦の通路
+  const AZ = [-4.6, -3.15, -1.95, -0.6]; // 横の通路
+  const SEAT_ME = { x: 0, z: 0.1 }; // 自分の弁当のあたり
+  let pat = null; // 見回り中の先生 { x, z, path, node, prev, look, walkAng, sweepT, stepT, left, quick, back }
+  let patrolStarted = false;
+  let npcCatchAt = 0; // この時刻まではクラスメイトを視界で捕まえない // 最初の見回りをしたか（見回りの時代になったら最初の1回は必ず）
+  let fans = []; // いまの視界（扇形）。見た目（3D）と判定で同じものを使う
+  let seenNow = false; // 自分の席が視界に入っている
+  let nearNow = false; // 視界のふちが近い
+  const inPatrolEra = () => stagePhase === 'class' && time >= (ST.patrolAt ?? 1e9);
+  const patK = () => clamp((time - ST.patrolAt) / (PT.lateAt || 90), 0, 1);
+  const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+  const lerpAng = (a, b, t) => a + angDiff(b, a) * t;
+
+  // 扇形：中心から FAN_N+1 本の光線を飛ばし、障害物（TPS の机など）で止める。描くときも判定もこの光線を使う
+  const FAN_N = 24;
+  function rayCast(x, z, dx, dz, len, obs) {
+    let best = len;
+    for (const o of obs) {
+      // 箱（x0..x1, z0..z1）と線の交わり
+      let t0 = 0;
+      let t1 = best;
+      for (const [p, d, lo, hi] of [[x, dx, o.x0, o.x1], [z, dz, o.z0, o.z1]]) {
+        if (Math.abs(d) < 1e-6) {
+          if (p < lo || p > hi) t0 = Infinity;
+          continue;
+        }
+        let a = (lo - p) / d;
+        let b = (hi - p) / d;
+        if (a > b) [a, b] = [b, a];
+        t0 = Math.max(t0, a);
+        t1 = Math.min(t1, b);
+      }
+      if (t0 <= t1 && t0 < best) best = Math.max(0.05, t0);
+    }
+    return best;
+  }
+  function makeFan(x, z, ang, half, len, obs = null) {
+    const rays = new Float32Array(FAN_N + 1);
+    for (let i = 0; i <= FAN_N; i++) {
+      const a = ang - half + (2 * half * i) / FAN_N;
+      rays[i] = obs ? rayCast(x, z, Math.sin(a), Math.cos(a), len, obs) : len;
+    }
+    return { x, z, ang, half, len, rays, warn: false, hit: false };
+  }
+  /** 点が扇形の中か。margin（m）だけ外側まで広げて調べられる（ふちが近いかどうか） */
+  function inFan(f, px, pz, margin = 0) {
+    const dx = px - f.x;
+    const dz = pz - f.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.05) return true;
+    const da = angDiff(Math.atan2(dx, dz), f.ang);
+    if (Math.abs(da) > f.half + (margin ? Math.atan2(margin, d) : 0)) return false;
+    const u = clamp((da + f.half) / (2 * f.half), 0, 1) * FAN_N;
+    const i = Math.min(FAN_N - 1, Math.floor(u));
+    return d <= lerp(f.rays[i], f.rays[i + 1], u - i) + margin;
+  }
+
+  function startPatrol() {
+    const side = teacherX >= 0 ? 1.25 : -1.25;
+    pat = { x: teacherX, z: TEACHER_Z, path: [{ x: side, z: TEACHER_Z }, { x: side, z: AZ[0] }], node: [AX.indexOf(side), 0], prev: null, look: Math.PI, walkAng: Math.PI, sweepT: 0, stepT: 0, left: rand(PT.walkMin, PT.walkMax), quick: null, back: false };
+    if (!patrolStarted) {
+      patrolStarted = true;
+      say(PT.line);
+    }
+    teacher.face = 0;
+    setState('patrol', 999);
+  }
+  /** 先生の動きの速さ（スキルでスローになる） */
+  const slowMul = () => 1;
+  /** 見回りの視界の倍率（スキルで狭くなる） */
+  const fanMul = () => 1;
+  function updatePatrol(dt) {
+    const p = pat;
+    const k = patK();
+    const sm = slowMul();
+    const spd = lerp(PT.walkSpeed, PT.lateWalkSpeed, k) * sm;
+    // 道順：着いたら次の交差点へ（来た道はなるべく戻らない。少しだけ自分の席のほうへ寄りやすい）
+    if (!p.path.length) {
+      if (p.back) {
+        pat = null;
+        fans = [];
+        teacherX = 0;
+        setState('writing', writeDur());
+        return;
+      }
+      const [i, j] = p.node;
+      const opts = [[i - 1, j], [i + 1, j], [i, j - 1], [i, j + 1]].filter(([a, b]) => a >= 0 && a < AX.length && b >= 0 && b < AZ.length);
+      let cand = opts.filter(([a, b]) => !p.prev || a !== p.prev[0] || b !== p.prev[1]);
+      if (!cand.length) cand = opts;
+      const w = cand.map(([, b]) => (b > j ? 1.6 : 1));
+      let r = Math.random() * w.reduce((a, b) => a + b, 0);
+      const nx = cand.find((_, q) => (r -= w[q]) <= 0) || cand[0];
+      p.prev = p.node;
+      p.node = nx;
+      p.path.push({ x: AX[nx[0]], z: AZ[nx[1]] });
+    }
+    if (!p.quick || p.quick.t < (PT.quickTurnOmen ?? 0.5)) {
+      // クルッと振り向いている間は立ち止まる
+      const tg = p.path[0];
+      const dx = tg.x - p.x;
+      const dz = tg.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.01) p.path.shift();
+      else {
+        const m = Math.min(d, spd * dt);
+        p.x += (dx / d) * m;
+        p.z += (dz / d) * m;
+        p.walkAng = lerpAng(p.walkAng, Math.atan2(dx, dz), Math.min(1, dt * 8));
+      }
+      // 足音：近いほど大きい
+      p.stepT -= dt;
+      if (p.stepT <= 0) {
+        p.stepT = 0.42 / Math.max(0.3, spd / 0.9);
+        sfx.step(clamp(1.6 - Math.hypot(p.x - SEAT_ME.x, p.z - SEAT_ME.z) / 3.5, 0.12, 1.3));
+      }
+    }
+    // 視線：歩く向き＋首振り。ときどき予兆（!?）のあと急にクルッと自分の席のほうへ
+    p.sweepT += dt * PT.sweepSpeed * sm;
+    let look = p.walkAng + Math.sin(p.sweepT) * PT.sweep * DEG;
+    const omen = PT.quickTurnOmen ?? 0.5;
+    if (p.quick) {
+      p.quick.t += dt * sm;
+      if (p.quick.t > omen) look = lerpAng(look, p.quick.to, clamp((p.quick.t - omen) / 0.15, 0, 1));
+      if (p.quick.t > omen + 1.4) p.quick = null;
+    } else if (!p.back && Math.random() < PT.quickTurnChance * dt * sm) {
+      p.quick = { t: 0, to: Math.atan2(SEAT_ME.x - p.x, SEAT_ME.z - p.z) };
+      sfx.warn();
+    }
+    p.look = look;
+    // 見回りが終わったら黒板の前へ戻る（通路を通って）
+    p.left -= dt;
+    if (p.left <= 0 && !p.back && !p.quick) {
+      const tg = p.path[0] || { x: p.x, z: p.z };
+      const sx = tg.x >= 0 ? 1.25 : -1.25;
+      p.back = true;
+      p.path = [tg, { x: tg.x, z: AZ[0] }, { x: sx, z: AZ[0] }, { x: sx, z: TEACHER_Z }, { x: 0, z: TEACHER_Z }];
+    }
+    // 視界と判定
+    const half = (lerp(PT.fanAngle, PT.lateFanAngle, k) / 2) * DEG * fanMul();
+    const len = lerp(PT.fanLength, PT.lateFanLength, k) * fanMul();
+    const f = makeFan(p.x, p.z, p.look, half, len);
+    fans = [f];
+    seenNow = inFan(f, SEAT_ME.x, SEAT_ME.z);
+    nearNow = !seenNow && inFan(f, SEAT_ME.x, SEAT_ME.z, PT.warnDist ?? 1);
+    f.warn = nearNow;
+    f.hit = seenNow;
+    if (seenNow && exposed()) return detected('patrol');
+    // クラスメイトも、視界の中で食べていたら捕まる
+    if (!cut && time >= npcCatchAt) {
+      const n = npcs.find((n) => n.state === 'seated' && n.hide < 0.5 && inFan(f, n.seat.x, n.seat.z + 0.42));
+      if (n) {
+        npcCatchAt = time + (PT.npcCatchGap ?? 8);
+        catchNpc(n);
+      }
+    }
+  }
+  /** 見つかった（スキルで1回かわせるときはかわす） */
+  function detected(kind) {
+    gameOver(kind);
+  }
+  /** 先生のひとこと（吹き出し） */
+  let sayLine = null;
+  function say(text, t = 2.2) {
+    sayLine = { text, t };
+  }
+
+  // ───────── 段階の切りかわり（バナー・効果音） ─────────
+  let stageBanners = new Set();
+  function stageBanner(key, text, sub) {
+    if (stageBanners.has(key)) return;
+    stageBanners.add(key);
+    banner = { text, sub, t: 0 };
+    sfx.banner();
+  }
+  function checkStage() {
+    if (stagePhase !== 'class') return;
+    if (SP.enabled && time >= SP.startAt) stageBanner('surprise', SP.banner || '先生の様子がおかしい…', SP.bannerSub || '');
+    if (time >= ST.patrolAt) stageBanner('patrol', PT.banner || '見回りモード', PT.bannerSub || '');
   }
 
   // ───────── 遠藤の「ほらこいよ」 ─────────
@@ -880,7 +1090,9 @@ import { createView } from './scene3d.js?v=20261219h';
         chalk: T.chalk,
         present: !(amb || T.state === 'away'),
         leave: T.state === 'leaving' ? T.t / T.dur : 0,
+        pos: pat ? { x: pat.x, z: pat.z, look: cut || mode === 'over' ? Math.atan2(-pat.x, 1.3 - pat.z) : pat.look } : null, // 見回り中（捕まえるときはこっちを向く）
       },
+      fans: cut || mode !== 'play' ? [] : fans, // 寄りの場面では消す
       amb,
       amb2,
       player,
@@ -918,6 +1130,25 @@ import { createView } from './scene3d.js?v=20261219h';
     if (teacher.state === 'leaving' && teacher.t < 1.8) {
       const h = view.teacherHead();
       bubble(clamp(h.x + 40, 110, W - 110), h.y - 40, SP.leaveLine);
+    }
+    // 先生のひとこと・クルッと振り向く予兆
+    if (sayLine && sayLine.t > 0 && !amb && teacher.state !== 'away') {
+      const h = view.teacherHead();
+      bubble(clamp(h.x + 30, 100, W - 100), clamp(h.y - 50, 80, 560), sayLine.text);
+    }
+    if (pat && pat.quick && pat.quick.t < (PT.quickTurnOmen ?? 0.5)) {
+      const h = view.teacherHead();
+      text('!?', h.x, h.y - 44 - Math.sin(pat.quick.t * 30) * 3, 30, '#ff3b30');
+    }
+    // 視界が自分の席に近い・入っている（席は画面の下なので、画面のふちで知らせる）
+    if (seenNow || nearNow) {
+      const a = seenNow ? 0.55 : 0.25 + 0.25 * Math.sin(performance.now() / 70);
+      const g = ctx.createLinearGradient(0, H, 0, H - 240);
+      g.addColorStop(0, `rgba(230,30,30,${a})`);
+      g.addColorStop(1, 'rgba(230,30,30,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, H - 240, W, 240);
+      text(seenNow ? '見られてる！食べるな！' : '視界が近い！', W / 2, 572, 18, '#fff');
     }
     // 遠藤：挑発の吹き出し・驚き
     for (const n of npcs) {
@@ -1410,6 +1641,8 @@ import { createView } from './scene3d.js?v=20261219h';
       updateTeacher(dt);
       updateNpcs(dt);
       updateTaunt(dt);
+      checkStage();
+      if (sayLine) sayLine.t -= dt;
     } else if (mode === 'over') {
       overT += dt;
       shake = Math.max(0, shake - dt * 1.2);

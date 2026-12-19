@@ -667,9 +667,18 @@ export function createView(canvas, CFG) {
     let tx = T.x;
     if (T.leave > 0) tx = lerp(T.x, DOOR.x, clamp(T.leave / 0.8, 0, 1)); // 職員室へ：ドアまで歩く
     teacher.position.set(tx, STAGE_H + (T.leave > 0 ? Math.abs(Math.sin(T.leave * 30)) * 0.04 : 0), lerp(TEACHER_Z, ROOM.front + 0.3, clamp((T.leave - 0.8) / 0.2, 0, 1)));
+    if (T.pos) {
+      // 見回り：通路を歩く。こっちを向いているときは写真、向こうを向いているときはシルエット
+      const { x, z, look } = T.pos;
+      const toCam = Math.atan2(camera.position.x - x, camera.position.z - z);
+      teacher.position.set(x, (z < ROOM.front + 1.9 ? STAGE_H : 0) + Math.abs(Math.sin(performance.now() * 0.011)) * 0.03, z);
+      teacher.rotation.y = toCam;
+      tPlank.material = Math.cos(look - toCam) > 0 ? fullMat : silMat;
+    }
+    updateFans(s.fans || []);
     const pulse = Math.sin(T.twitch * Math.PI); // ピクッ
     tPlank.scale.y = BODY_H * (1 - pulse * 0.07);
-    tPlank.rotation.z = T.writing ? Math.sin(T.chalk * 9) * 0.03 : 0;
+    tPlank.rotation.z = T.writing && !T.pos ? Math.sin(T.chalk * 9) * 0.03 : 0;
     const red = clamp(s.anger, 0, 1);
     for (const m of [fullMat, upperMat, faceMat]) m.color.setRGB(1, lerp(1, 0.6, red), lerp(1, 0.55, red));
     // ドア：職員室へ出ていくとき・廊下から飛び込むとき
@@ -780,6 +789,51 @@ export function createView(canvas, CFG) {
     renderer.render(scene, camera);
   }
   const IDENT = new THREE.Quaternion();
+
+  // ───────── 視界の扇形（床に半透明の赤）。game.js が光線の長さを計算し、判定にも同じものを使う ─────────
+  // 机などの上にも見えるように、奥行きを気にせず床の上に描く（顔の板はその上に描かれる）
+  const fanPool = [];
+  function fanObj(i, n) {
+    if (fanPool[i]) return fanPool[i];
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((n + 2) * 3), 3));
+    const idx = [];
+    for (let k = 1; k <= n; k++) idx.push(0, k, k + 1);
+    geo.setIndex(idx);
+    const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#ff2a2a', transparent: true, opacity: 0.22, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+    const edgeGeo = new THREE.BufferGeometry(); // ふちは同じ頂点を順につなぐ（三角形の並びは使わない）
+    edgeGeo.setAttribute('position', geo.attributes.position);
+    const edge = new THREE.LineLoop(edgeGeo, new THREE.LineBasicMaterial({ color: '#ff6a5a', transparent: true, depthTest: false }));
+    for (const m of [fill, edge]) {
+      m.renderOrder = -1;
+      m.frustumCulled = false;
+      scene.add(m);
+    }
+    return (fanPool[i] = { fill, edge, geo, n });
+  }
+  function updateFans(fans) {
+    const blink = 0.5 + 0.5 * Math.sin(performance.now() / 60);
+    fans.forEach((f, i) => {
+      const n = f.rays.length - 1;
+      const o = fanObj(i, n);
+      const pos = o.geo.attributes.position.array;
+      pos[0] = f.x;
+      pos[1] = 0.03;
+      pos[2] = f.z;
+      for (let k = 0; k <= n; k++) {
+        const a = f.ang - f.half + (2 * f.half * k) / n;
+        pos[(k + 1) * 3] = f.x + Math.sin(a) * f.rays[k];
+        pos[(k + 1) * 3 + 1] = 0.03;
+        pos[(k + 1) * 3 + 2] = f.z + Math.cos(a) * f.rays[k];
+      }
+      o.geo.attributes.position.needsUpdate = true;
+      o.fill.material.opacity = f.hit ? 0.42 : f.warn ? 0.2 + 0.18 * blink : 0.2;
+      o.edge.material.opacity = f.warn || f.hit ? 0.4 + 0.6 * blink : 0.55;
+      o.edge.material.color.set(f.warn || f.hit ? '#ffff60' : '#ff6a5a');
+      o.fill.visible = o.edge.visible = true;
+    });
+    for (let i = fans.length; i < fanPool.length; i++) fanPool[i].fill.visible = fanPool[i].edge.visible = false;
+  }
 
   /** いま見えている先生の顔の位置（黒板の前か、びっくり登場の場所） */
   let ambFocus = null;

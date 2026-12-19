@@ -94,6 +94,8 @@ window.HAYABEN_CONFIG = {
     enabled: true, // false で出なくなる
     startAt: 25, // 最初の退出はこの秒をすぎた最初の板書のあと（だいたい 25〜35 秒）
     leaveLine: 'ちょっと職員室行ってくる',
+    banner: '先生の様子がおかしい…',
+    bannerSub: 'どこから戻ってくるか分からない！',
     chanceStart: 0.45, // 板書のあとに出ていく確率（出始め）
     chanceLate: 0.95, // 〃（lateAt 秒のころ。0.95 ならほぼ毎回）
     lateAt: 60,
@@ -166,6 +168,9 @@ window.HAYABEN_CONFIG = {
   // 見回りモード：先生が机の間を歩いて見回る。床の赤い扇形が先生の視界
   patrol: {
     line: '……見回りだ',
+    banner: '見回りモード',
+    bannerSub: '先生が机の間を歩き回る！赤い視界に注意',
+    overLine: '見回り中に食うとはいい度胸だ！！',
     walkSpeed: 0.9, // 歩く速さ（m/秒）。lateWalkSpeed へだんだん速くなる
     lateWalkSpeed: 1.6,
     fanAngle: 50, // 視界の広さ（度）→ lateFanAngle
@@ -181,11 +186,15 @@ window.HAYABEN_CONFIG = {
     walkMax: 14,
     boardChance: 0.35, // 見回りのあとに黒板の前へ戻る確率（戻ったら少し板書して、また見回り）
     warnDist: 1.0, // 扇形のふちからこの距離（m）より近いと、ふちが点滅する
+    npcCatchGap: 8, // クラスメイトが視界で捕まったあと、次に捕まるまでの最短の秒数
   },
 
   // 最終決戦（TPS視点）
   tps: {
     line: '……もう許さん',
+    overSeen: '逃げても無駄だ！！',
+    overBump: '捕まえたぞ！！',
+    overSus: 'さっきから怪しいと思っとったんだ！！',
     banner: '移動キー解禁！',
     moveSpeed: 2.6, // プレイヤーの移動の速さ（m/秒）
     clonesStart: 2, // 分身の数（はじめ）→ clonesMax まで増える
