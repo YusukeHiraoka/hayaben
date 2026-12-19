@@ -88,33 +88,46 @@ window.HAYABEN_CONFIG = {
     },
   },
 
-  // 後半の「宮田先生びっくり登場」
-  // startAt 秒をすぎると、板書のあとに ときどき先生が職員室へ出ていき、どこかから突然戻ってくる
+  // 「宮田先生びっくり登場」
+  // startAt 秒をすぎると、板書のあとに先生が職員室へ出ていき、どこかから突然戻ってくる
   surprise: {
     enabled: true, // false で出なくなる
-    startAt: 90, // 出始める時刻（秒）
+    startAt: 25, // 最初の退出はこの秒をすぎた最初の板書のあと（だいたい 25〜35 秒）
     leaveLine: 'ちょっと職員室行ってくる',
-    chanceStart: 0.25, // 板書のあとに出ていく確率（出始め）
-    chanceLate: 0.6, // 〃（lateAt 秒のころ）
-    lateAt: 240,
-    minGap: 10, // 前に戻ってきてから、次に出ていくまでの最短の秒数
-    awayMin: 2.5, // 出ていっている（安心できる）時間
-    awayMax: 5.5,
-    omenStart: 0.8, // 予兆の長さ（出始め）。だんだん omenLate へ短くなる（0.4〜0.8 秒）
+    chanceStart: 0.45, // 板書のあとに出ていく確率（出始め）
+    chanceLate: 0.95, // 〃（lateAt 秒のころ。0.95 ならほぼ毎回）
+    lateAt: 60,
+    minGap: 4, // 前に戻ってきてから、次に出ていくまでの最短の秒数
+    awayMin: 1.5, // 出ていっている（安心できる）時間
+    awayMax: 3.5,
+    omenStart: 0.8, // 予兆の長さ（出始め）。hardAt 秒にかけて omenLate へ短くなる（0.4〜0.8 秒）
     omenLate: 0.4,
+    hardAt: 180, // 予兆の短さ・連続登場・同時登場がいちばん厳しくなる秒
     stay: 1.3, // 現れてからこっちを見ている時間
-    feintChance: 0.3, // 予兆だけで何も出てこない確率
-    doubleFrom: 150, // この秒をすぎると、2か所から続けて現れることがある
-    doubleChance: 0.35,
+    feintChance: 0.25, // 予兆だけで何も出てこない確率
+    doubleFrom: 45, // この秒をすぎると、続けてもう1か所から現れることがある
+    doubleChance: 0.15, // 〃の確率（出始め）。hardAt 秒にかけて doubleChanceLate へ
+    doubleChanceLate: 0.5,
+    dualFrom: 60, // この秒をすぎると、2か所で同時に予兆が起きる（片方はフェイント）
+    dualChance: 0.15, // 〃の確率（出始め）。hardAt 秒にかけて dualChanceLate へ
+    dualChanceLate: 0.55,
     // 登場の種類。on：出すか、from：出始める秒、weight：出やすさ、title：図鑑の名前
     // omen：予兆の文字、feint：フェイントのときの文字、overLine：やられたときの怒鳴りセリフ
     kinds: {
-      door: { on: true, from: 90, weight: 1, title: '廊下から全力疾走', omen: 'コツ…コツ…', feint: '……通りすぎた', overLine: '廊下まで匂っとるぞ！！' },
-      window: { on: true, from: 100, weight: 1, title: '窓ガラスを突き破る', omen: 'タッタッタッ…', feint: 'ハトだった', overLine: '窓の外から丸見えだ！！' },
-      locker: { on: true, from: 110, weight: 1, title: '掃除用具入れから', omen: 'ガタガタッ', feint: 'モップが倒れただけ', overLine: 'ずっと中から見とったぞ！！' },
-      podium: { on: true, from: 120, weight: 1, title: '教卓の下から', omen: 'ギシ…', feint: 'ネコ？', overLine: '教卓の下は先生の特等席だ！！' },
-      ceiling: { on: true, from: 135, weight: 0.8, title: '天井からぶら下がる', omen: 'パラパラ…', feint: 'ネズミだった', overLine: '上から全部見えとるわ！！' },
-      behind: { on: true, from: 150, weight: 0.8, title: 'クラスメイトの後ろから', omen: 'ゾクッ…', feint: 'くしゃみだった', overLine: '先生はどこにでもおるぞ！！' },
+      door: { on: true, from: 25, weight: 1, title: 'ドアを蹴破ってスライディング', omen: 'ダッダッダッ…', feint: '……通りすぎた', overLine: '廊下まで匂っとるぞ！！' },
+      window: { on: true, from: 30, weight: 1, title: '窓ガラスにダイブ', omen: 'タタタタタッ！', feint: 'ハトだった', overLine: '窓の外から丸見えだ！！' },
+      locker: { on: true, from: 25, weight: 1, title: '掃除用具入れから', omen: 'ガタガタッ', feint: 'モップが倒れただけ', overLine: 'ずっと中から見とったぞ！！' },
+      podium: { on: true, from: 35, weight: 1, title: '教卓の下から', omen: 'ギシ…', feint: 'ネコ？', overLine: '教卓の下は先生の特等席だ！！' },
+      ceiling: { on: true, from: 40, weight: 0.8, title: '天井からぶら下がる', omen: 'パラパラ…', feint: 'ネズミだった', overLine: '上から全部見えとるわ！！' },
+      behind: { on: true, from: 45, weight: 0.8, title: 'クラスメイトの後ろから', omen: 'ゾクッ…', feint: 'くしゃみだった', overLine: '先生はどこにでもおるぞ！！' },
+      board: { on: true, from: 50, weight: 1, title: '黒板を突き破る', omen: 'ピキ…ピキピキ…', feint: 'チョークの跡だった', overLine: '黒板の中から見とったぞ！！' },
+      bento: { on: true, from: 60, weight: 0.9, title: '自分の弁当箱から', omen: 'カタカタ…', feint: 'ウインナーが跳ねただけ', overLine: 'その弁当、先生が入っとるぞ！！' },
+      desk: { on: true, from: 55, weight: 0.9, title: '自分の机の下から', omen: 'ガタッ！', feint: '貧乏ゆすりだった', overLine: 'ずっと足元におったぞ！！' },
+      giant: { on: true, from: 70, weight: 0.7, title: '窓いっぱいの巨大な顔', omen: '……暗い？', feint: '雲だった', overLine: '外から全部見えとるわ！！！' },
+      clone: { on: true, from: 80, weight: 0.8, title: '分身の術', omen: 'シュシュシュッ', feint: '残像だった', overLine: '本物はこの私だ！！' },
+      floor: { on: true, from: 90, weight: 0.8, title: '床を突き破って生えてくる', omen: 'ミシミシ…', feint: '床がきしんだだけ', overLine: '下の階から匂ったぞ！！' },
+      clock: { on: true, from: 100, weight: 0.7, title: '時計の中から', omen: 'チクタクチクタク!?', feint: '電池切れだった', overLine: '時間は止まらんぞ！！' },
+      rope: { on: true, from: 110, weight: 0.8, title: '忍者のようにロープで', omen: 'スルスル…', feint: 'クモの糸だった', overLine: '天井裏は先生の通り道だ！！' },
     },
   },
 
