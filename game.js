@@ -1,6 +1,6 @@
 // ミヤタカンタにバレずに早弁せよ（本体）
 // 教室・先生・クラスメイトは scene3d.js（Three.js）で3Dに描き、文字や演出はその上の 2D キャンバス（縦長 360×640 の座標）に重ねる
-import { createView } from './scene3d.js?v=20261219i';
+import { createView } from './scene3d.js?v=20261219j';
 (() => {
   'use strict';
   const CFG = window.HAYABEN_CONFIG;
@@ -296,6 +296,7 @@ import { createView } from './scene3d.js?v=20261219i';
     Object.assign(skill, { gauge: URLP.get('skill') === 'full' ? 1 : 0, t: 0, cut: 0, flash: 0 }); // ?skill=full で満タンから
     stagePhase = 'class';
     stageIntro = null;
+    tp = null;
     pat = null;
     fans = [];
     patrolStarted = false;
@@ -308,6 +309,9 @@ import { createView } from './scene3d.js?v=20261219i';
     const jump = { surprise: SP.startAt, patrol: ST.patrolAt, tps: ST.tpsAt, boss: ST.tpsAt + ST.tpsDuration }[URLP.get('stage')];
     if (jump != null) {
       time = Math.max(0, jump - 0.3);
+      // 飛ばした段階のバナーは出さない
+      if (time > SP.startAt + 1) stageBanners.add('surprise');
+      if (time > ST.patrolAt + 1) stageBanners.add('patrol');
       for (const n of npcs) if (n.exitAt < time) n.state = 'gone';
       setState('writing', 0.5);
     }
@@ -832,6 +836,171 @@ import { createView } from './scene3d.js?v=20261219i';
     sayLine = { text, t };
   }
 
+  // ───────── 最終決戦（TPS視点） ─────────
+  // 机・椅子・ロッカー・教卓は障害物（ぶつかる・視界をさえぎる）
+  const OBS = [
+    ...SEATS.map((q) => ({ x0: q.x - 0.36, x1: q.x + 0.36, z0: q.z - 0.24, z1: q.z + 0.67 })),
+    { x0: -0.55, x1: 0.55, z0: -0.38, z1: 0.28 }, // 自分の机
+    { x0: -0.7, x1: 0.7, z0: -5.55, z1: -4.85 }, // 教卓
+    { x0: -2.83, x1: -2.07, z0: -6.98, z1: -6.47 }, // 掃除用具入れ
+  ];
+  const ROOM_B = { x0: -3.8, x1: 3.8, z0: -6.8, z1: 2.3 };
+  let tp = null; // { x, z, ang, walk, sus, clones, chaseAt, t, intro }
+  const PLAYER_R = 0.22;
+  /** 円（半径 r）が障害物と重ならないように動かす（軸ごとに動かして、ぶつかった軸だけ止める） */
+  function moveCircle(o, dx, dz, r) {
+    const hit = (x, z) => x < ROOM_B.x0 || x > ROOM_B.x1 || z < ROOM_B.z0 || z > ROOM_B.z1 || OBS.some((b) => x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r);
+    if (!hit(o.x + dx, o.z)) o.x += dx;
+    if (!hit(o.x, o.z + dz)) o.z += dz;
+  }
+  const tpK = () => clamp(tp ? tp.t / Math.max(1, ST.tpsDuration) : 0, 0, 1);
+  function startTpsIntro() {
+    stageIntro = { kind: 'tps', t: 0 };
+    player.holding = false;
+    amb = amb2 = null;
+    pat = null;
+    fans = [];
+    teacher.face = 0;
+    setState('turning', 0.5);
+    say(TP.line, 1.8);
+    sfx.turn();
+  }
+  function updateTpsIntro(dt) {
+    const I = stageIntro;
+    I.t += dt;
+    teacher.face = clamp(I.t / 0.5, 0, 1);
+    if (I.t > 1.6 && !I.banner) {
+      I.banner = true;
+      banner = { text: TP.banner || '移動キー解禁！', sub: '分身の視界に入るな！', t: 0, big: true };
+      sfx.caught();
+      shake = 0.8;
+    }
+    if (I.t > 3.2) {
+      stageIntro = null;
+      stagePhase = 'tps';
+      tp = { x: 0, z: 0.7, ang: Math.PI, walk: 0, sus: 0, clones: [], chaseAt: 0, t: 0, focus: null };
+      setState('away', 9999); // 黒板の先生は分身に入れかわる
+      for (let i = 0; i < (TP.clonesStart ?? 2); i++) spawnClone();
+    }
+  }
+  function spawnClone() {
+    // 自分から遠い交差点に、煙とともに現れる
+    const nodes = [];
+    for (let i = 0; i < AX.length; i++) for (let j = 0; j < AZ.length; j++) nodes.push([i, j]);
+    nodes.sort((a, b) => Math.hypot(AX[b[0]] - tp.x, AZ[b[1]] - tp.z) - Math.hypot(AX[a[0]] - tp.x, AZ[a[1]] - tp.z));
+    const nd = nodes[Math.floor(Math.random() * Math.min(5, nodes.length))];
+    tp.clones.push({ x: AX[nd[0]], z: AZ[nd[1]], node: nd, prev: null, path: [], look: Math.random() * 6.28, walkAng: 0, sweepT: Math.random() * 6, spawn: 0, chase: 0, stepT: 0 });
+    sfx.swish();
+  }
+  function updateTps(dt) {
+    tp.t += dt;
+    const k = tpK();
+    // 分身が増える
+    const want = Math.min(TP.clonesMax ?? 6, (TP.clonesStart ?? 2) + Math.floor(tp.t / (TP.cloneEvery ?? 10)));
+    if (tp.clones.length < want) spawnClone();
+    // プレイヤー：食べている間は動けない
+    const mv = moveInput();
+    const moving = !player.holding && Math.hypot(mv.x, mv.y) > 0.1;
+    player.holding = holdInput() && !moving;
+    if (moving) {
+      const spd = (TP.moveSpeed ?? 2.6) * tpsSpeedMul();
+      moveCircle(tp, mv.x * spd * dt, mv.y * spd * dt, PLAYER_R);
+      tp.ang = lerpAng(tp.ang, Math.atan2(mv.x, mv.y), Math.min(1, dt * 12));
+      tp.walk += dt;
+    }
+    // 分身：通路を歩き回る。ときどき1人が「見つけた！」と走ってくる
+    const sm = slowMul();
+    const spd = lerp(TP.cloneSpeed ?? 0.9, TP.lateCloneSpeed ?? 1.6, k) * sm;
+    if (!tp.clones.some((c) => c.chase > 0) && Math.random() < (TP.chaseChance ?? 0.06) * dt * sm && tp.clones.length) {
+      const c = tp.clones[Math.floor(Math.random() * tp.clones.length)];
+      c.chase = TP.chaseTime ?? 4;
+      c.found = 1.2;
+      sfx.warn();
+    }
+    fans = [];
+    seenNow = false;
+    nearNow = false;
+    for (const c of tp.clones) {
+      c.spawn = Math.min(1, c.spawn + dt * 2.5);
+      if (c.found > 0) c.found -= dt;
+      if (c.chase > 0) {
+        c.chase -= dt;
+        const dx = tp.x - c.x;
+        const dz = tp.z - c.z;
+        const d = Math.hypot(dx, dz) || 1;
+        moveCircle(c, (dx / d) * (TP.chaseSpeed ?? 2.3) * sm * dt, (dz / d) * (TP.chaseSpeed ?? 2.3) * sm * dt, 0.2);
+        c.walkAng = Math.atan2(dx, dz);
+        c.look = c.walkAng;
+        if (c.chase <= 0) {
+          // 振り切られた：いちばん近い交差点へ戻る
+          let bi = 0;
+          let bj = 0;
+          for (let i = 0; i < AX.length; i++) for (let j = 0; j < AZ.length; j++) if (Math.hypot(AX[i] - c.x, AZ[j] - c.z) < Math.hypot(AX[bi] - c.x, AZ[bj] - c.z)) ((bi = i), (bj = j));
+          c.node = [bi, bj];
+          c.prev = null;
+          c.path = [{ x: AX[bi], z: AZ[bj] }];
+        }
+      } else {
+        walkGraph(c, spd, dt);
+        c.sweepT += dt * (PT.sweepSpeed ?? 1.6) * sm;
+        c.look = c.walkAng + Math.sin(c.sweepT) * (PT.sweep ?? 35) * DEG;
+      }
+      c.stepT -= dt;
+      if (c.stepT <= 0) {
+        c.stepT = c.chase > 0 ? 0.22 : 0.45;
+        const d = Math.hypot(c.x - tp.x, c.z - tp.z);
+        if (d < 4) sfx.step(clamp(1.3 - d / 3.5, 0.1, 1));
+      }
+      if (c.spawn < 1) continue;
+      const f = makeFan(c.x, c.z, c.look, ((TP.fanAngle ?? 60) / 2) * DEG * fanMul(), (TP.fanLength ?? 3.5) * fanMul(), OBS);
+      f.hit = inFan(f, tp.x, tp.z);
+      f.warn = !f.hit && inFan(f, tp.x, tp.z, PT.warnDist ?? 1);
+      if (f.hit) ((seenNow = true), (tp.focus = c));
+      if (f.warn) nearNow = true;
+      fans.push(f);
+      if (Math.hypot(c.x - tp.x, c.z - tp.z) < (TP.bumpDist ?? 0.45)) {
+        tp.focus = c;
+        return detected('tpsBump');
+      }
+    }
+    if (seenNow && exposed()) return detected('tpsSeen');
+    tp.sus = clamp(tp.sus + (seenNow ? TP.susUp ?? 0.7 : -(TP.susDown ?? 0.4)) * dt, 0, 1);
+    if (tp.sus >= 1) {
+      tp.focus = tp.focus || tp.clones[0];
+      return detected('tpsSus');
+    }
+    if (tp.t >= (ST.tpsDuration ?? 60)) startBossIntro();
+  }
+  /** 交差点から交差点へ歩く（見回りと同じ道） */
+  function walkGraph(c, spd, dt) {
+    if (!c.path.length) {
+      const [i, j] = c.node;
+      const opts = [[i - 1, j], [i + 1, j], [i, j - 1], [i, j + 1]].filter(([a, b]) => a >= 0 && a < AX.length && b >= 0 && b < AZ.length);
+      let cand = opts.filter(([a, b]) => !c.prev || a !== c.prev[0] || b !== c.prev[1]);
+      if (!cand.length) cand = opts;
+      const nx = cand[Math.floor(Math.random() * cand.length)];
+      c.prev = c.node;
+      c.node = nx;
+      c.path.push({ x: AX[nx[0]], z: AZ[nx[1]] });
+    }
+    const tg = c.path[0];
+    const dx = tg.x - c.x;
+    const dz = tg.z - c.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.02) return c.path.shift();
+    const m = Math.min(d, spd * dt);
+    c.x += (dx / d) * m;
+    c.z += (dz / d) * m;
+    c.walkAng = lerpAng(c.walkAng, Math.atan2(dx, dz), Math.min(1, dt * 8));
+  }
+  /** TPS の移動の速さの倍率（藤田のバイク） */
+  const tpsSpeedMul = () => 1;
+  function startBossIntro() {
+    // 段階5で入れる
+    stagePhase = 'ending';
+    banner = { text: 'ラスボス戦は準備中', sub: '', t: 0 };
+  }
+
   // ───────── 段階の切りかわり（バナー・効果音） ─────────
   let stageBanners = new Set();
   function stageBanner(key, text, sub) {
@@ -844,6 +1013,11 @@ import { createView } from './scene3d.js?v=20261219i';
     if (stagePhase !== 'class') return;
     if (SP.enabled && time >= SP.startAt) stageBanner('surprise', SP.banner || '先生の様子がおかしい…', SP.bannerSub || '');
     if (time >= ST.patrolAt) stageBanner('patrol', PT.banner || '見回りモード', PT.bannerSub || '');
+    // 最終決戦：先生が黒板の前にいるとき（びっくり登場・捕まえる場面の途中は待つ）
+    if (time >= ST.tpsAt && !stageIntro && !amb && !cut && ['writing', 'warn', 'away', 'leaving', 'returning', 'watching', 'patrol'].includes(teacher.state)) {
+      if (teacher.state === 'patrol' || teacher.state === 'away' || teacher.state === 'leaving') teacherX = 0;
+      startTpsIntro();
+    }
   }
 
   // ───────── 遠藤の「ほらこいよ」 ─────────
@@ -1073,6 +1247,9 @@ import { createView } from './scene3d.js?v=20261219i';
       return { mode: 'student', npc: cut.npc, k: 1, wide: cut.npc.state === 'leaving' ? clamp(cut.npc.walk / 0.15, 0, 1) : 0 };
     }
     if (mode === 'over') return { mode: 'teacher', k: 1, dist: lerp(2.2, 1.45, clamp(overT / 0.35, 0, 1)) };
+    // TPS：一人称から背中越しへ引く
+    if (stageIntro && stageIntro.kind === 'tps') return { mode: 'tps', k: clamp((stageIntro.t - 1.7) / 1.3, 0, 1), target: { x: 0, z: 0.7 } };
+    if (stagePhase === 'tps' && tp) return { mode: 'tps', k: 1, target: tp };
     if (mode === 'secret') return { mode: 'teacher', k: clamp(secretT / 3, 0.35, 0.8), dist: 1.6 };
     return { mode: 'play', k: 0 };
   }
@@ -1096,7 +1273,9 @@ import { createView } from './scene3d.js?v=20261219i';
       amb,
       amb2,
       player,
-      npcs,
+      npcs: tpsAvatar() ? [...npcs, tpsAvatar()] : npcs,
+      tpsClones: tp ? tp.clones.map((c) => ({ x: c.x, z: c.z, spawn: c.spawn, chase: c.chase > 0, look: mode === 'over' && c === tp.focus ? Math.atan2(-c.x, 9 - c.z) : c.look })) : [],
+      focusClone: tp && mode === 'over' ? tp.clones.indexOf(tp.focus) : -1,
       board: boardLines(),
       cam: camState(),
       shake,
@@ -1107,6 +1286,17 @@ import { createView } from './scene3d.js?v=20261219i';
     if (T.state === 'writing') teacherX = Math.sin(T.chalk * 1.3) * 0.9;
   }
   let teacherX = 0;
+  // TPS で立ち上がったプレイヤー（3D ではクラスメイトと同じ体を使う）
+  const avatar = { who: null, seat: { x: 0, z: 0.7 }, state: 'free', hide: 1, chew: 0, pos: { x: 0, z: 0.7, ang: Math.PI, walk: 0, eating: false } };
+  function tpsAvatar() {
+    const intro = stageIntro && stageIntro.kind === 'tps' && stageIntro.t > 2.3; // カメラが引いてから立ち上がる
+    if (!(tp || intro) || !me) return null;
+    avatar.who = me;
+    const P = tp || { x: 0, z: 0.7, ang: Math.PI, walk: 0 };
+    Object.assign(avatar.pos, { x: P.x, z: P.z, ang: P.ang, walk: P.walk, eating: player.holding && player.cover <= 0 });
+    avatar.chew = player.chew;
+    return avatar;
+  }
 
   function bubble(x, y, s) {
     ctx.font = '900 15px sans-serif';
@@ -1209,6 +1399,39 @@ import { createView } from './scene3d.js?v=20261219i';
     }
   }
 
+  /** TPS：スティック・食べるボタン・頭の上のあやしいゲージ・「見つけた！」 */
+  function drawTpsUi() {
+    if (!tp) return;
+    const h = view.npcHead(avatar);
+    if (h) {
+      rr(h.x - 30, h.y - 46, 60, 9, 4, 'rgba(0,0,0,0.5)');
+      rr(h.x - 29, h.y - 45, 58 * tp.sus, 7, 3, tp.sus > 0.7 ? '#ff3b30' : '#ffb340');
+      if (tp.sus > 0.02) text('あやしい', h.x, h.y - 56, 10, '#fff');
+    }
+    for (const c of tp.clones) {
+      if (!(c.found > 0)) continue;
+      const q = view.cloneHead(tp.clones.indexOf(c));
+      if (q) bubble(clamp(q.x, 70, W - 70), clamp(q.y - 30, 80, 560), '見つけた！');
+    }
+    if (seenNow || nearNow) {
+      ctx.strokeStyle = `rgba(230,30,30,${seenNow ? 0.9 : 0.4 + 0.4 * Math.sin(performance.now() / 70)})`;
+      ctx.lineWidth = seenNow ? 14 : 8;
+      ctx.strokeRect(0, 50, W, H - 50);
+      text(seenNow ? '見られてる！' : '視界が近い！', W / 2, 74, 16, '#fff');
+    }
+    // スティック（左下）と食べるボタン（右下）
+    const st = [...ptrs.values()].find((q) => q.role === 'stick');
+    const cx = st ? st.sx : 72;
+    const cy = st ? st.sy : 568;
+    circle(cx, cy, STICK_R, 'rgba(255,255,255,0.15)');
+    const mv = moveInput();
+    circle(cx + mv.x * STICK_R * 0.7, cy + mv.y * STICK_R * 0.7, 22, 'rgba(255,255,255,0.55)');
+    if (!st) text('移動', cx, cy + STICK_R + 12, 11, '#fff', 700);
+    const b = uiButtons().find((x) => x.id === 'eat');
+    circle(b.x, b.y, b.r, player.holding ? '#e8573c' : 'rgba(0,0,0,0.5)');
+    text(player.holding ? 'もぐもぐ' : '食べる', b.x, b.y, 14, '#fff');
+  }
+
   /** 長押しの案内 */
   function drawHint() {
     const P = player;
@@ -1272,9 +1495,22 @@ import { createView } from './scene3d.js?v=20261219i';
     }
     const a = Math.min(1, t * 4, (2.4 - t) * 3);
     ctx.globalAlpha = a;
-    rr(0, 250, W, 90, 0, 'rgba(160,20,30,0.85)');
-    text(banner.text, W / 2, 285, 36, '#fff');
-    text(banner.sub, W / 2, 322, 16, '#ffe08a');
+    if (banner.big) {
+      // 画面いっぱいに
+      const pop = 1 + Math.max(0, 0.3 - t) * 2;
+      rr(0, 200, W, 190, 0, 'rgba(160,20,30,0.9)');
+      ctx.save();
+      ctx.translate(W / 2, 280);
+      ctx.scale(pop, pop);
+      ctx.font = '900 46px sans-serif';
+      text(banner.text, 0, 0, Math.min(46, (46 * (W - 30)) / ctx.measureText(banner.text).width), '#fff');
+      ctx.restore();
+      text(banner.sub, W / 2, 345, 16, '#ffe08a');
+    } else {
+      rr(0, 250, W, 90, 0, 'rgba(160,20,30,0.85)');
+      text(banner.text, W / 2, 285, 36, '#fff');
+      text(banner.sub, W / 2, 322, 16, '#ffe08a');
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -1286,7 +1522,8 @@ import { createView } from './scene3d.js?v=20261219i';
     rr(78, 32, 50, 8, 4, 'rgba(255,255,255,0.2)');
     rr(78, 32, 50 * player.eat, 8, 4, '#ffe08a');
     const seated = npcs.filter((n) => n.state === 'seated').length;
-    text(duel ? '一騎打ち' : `残り ${seated + 1}人`, 140, 17, 12, duel ? '#ff9a8a' : '#cfe8d8', 900, 'left');
+    if (stagePhase === 'tps' && tp) text(`生き残れ あと${Math.max(0, (ST.tpsDuration ?? 60) - tp.t).toFixed(0)}秒`, 140, 17, 12, '#ff9a8a', 900, 'left');
+    else text(duel ? '一騎打ち' : `残り ${seated + 1}人`, 140, 17, 12, duel ? '#ff9a8a' : '#cfe8d8', 900, 'left');
     // 怒りゲージ
     text('怒り', 206, 25, 12, '#ffb3a6', 900, 'left');
     rr(236, 18, 108, 14, 7, 'rgba(255,255,255,0.2)');
@@ -1391,7 +1628,10 @@ import { createView } from './scene3d.js?v=20261219i';
       ctx.fillRect(0, 0, W, H);
     }
     if ((mode === 'play' || mode === 'replayAmb') && !cut) drawLabels();
-    if ((mode === 'play' && !cut) || mode === 'title') {
+    if (mode === 'play' && stagePhase === 'tps') {
+      drawTpsUi();
+      drawHud();
+    } else if ((mode === 'play' && !cut) || mode === 'title') {
       drawHint();
       drawHud();
     }
@@ -1633,16 +1873,25 @@ import { createView } from './scene3d.js?v=20261219i';
       if (skill.cut <= 0) startSkillEffect();
     } else if (mode === 'play' && cut) updateCut(dt);
     else if (mode === 'play') {
-      time += dt;
-      player.holding = holdInput();
-      skill.t = Math.max(0, skill.t - dt);
       shake = Math.max(0, shake - dt * 1.5);
-      updatePlayer(dt);
-      updateTeacher(dt);
-      updateNpcs(dt);
-      updateTaunt(dt);
-      checkStage();
       if (sayLine) sayLine.t -= dt;
+      if (stageIntro && stageIntro.kind === 'tps') updateTpsIntro(dt);
+      else if (stagePhase === 'tps') {
+        time += dt;
+        skill.t = Math.max(0, skill.t - dt);
+        updateTps(dt);
+        updatePlayer(dt);
+        updateNpcs(dt);
+      } else if (stagePhase === 'class') {
+        time += dt;
+        player.holding = holdInput();
+        skill.t = Math.max(0, skill.t - dt);
+        updatePlayer(dt);
+        updateTeacher(dt);
+        updateNpcs(dt);
+        updateTaunt(dt);
+        checkStage();
+      }
     } else if (mode === 'over') {
       overT += dt;
       shake = Math.max(0, shake - dt * 1.2);

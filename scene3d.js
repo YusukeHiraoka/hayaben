@@ -656,6 +656,7 @@ export function createView(canvas, CFG) {
    */
   function render(s) {
     const T = s.teacher;
+    const c0 = s.cam;
     drawBoard(s.board);
 
     // 先生：板を縦軸で回して振り向く（後ろ向きはシルエット）。板書中は少し揺れる、予兆では一瞬縮む
@@ -676,6 +677,7 @@ export function createView(canvas, CFG) {
       tPlank.material = Math.cos(look - toCam) > 0 ? fullMat : silMat;
     }
     updateFans(s.fans || []);
+    updateTpsClones(s.tpsClones || []);
     const pulse = Math.sin(T.twitch * Math.PI); // ピクッ
     tPlank.scale.y = BODY_H * (1 - pulse * 0.07);
     tPlank.rotation.z = T.writing && !T.pos ? Math.sin(T.chalk * 9) * 0.03 : 0;
@@ -705,6 +707,7 @@ export function createView(canvas, CFG) {
     // びっくり登場（クラスメイトの後ろから出るので、生徒を動かしたあと）
     door.position.set(DOOR.x - 0.45, 0, ROOM.front + 0.07);
     updateAmbush(A, s.amb2, s);
+    if (s.focusClone >= 0 && tpsPool[s.focusClone]) ambMesh = tpsPool[s.focusClone];
     if (s.npcs.some((n) => n.state === 'peek')) doorOpen = Math.max(doorOpen, 1.5); // 遠藤がドアから顔を出す
     // 蹴破られたドアはこちらへ倒れて床を滑る
     door.rotation.y = doorKick ? 0 : lerp(door.rotation.y, -doorOpen, 0.2);
@@ -720,7 +723,7 @@ export function createView(canvas, CFG) {
     rice.position.z = (1 - left) * 0.1;
     ume.visible = left > 0.3;
     const eating = P.holding && P.cover <= 0;
-    myHand.visible = eating;
+    myHand.visible = eating && c0.mode !== 'tps';
     if (eating) {
       const k = Math.abs(Math.sin(P.chew * 10));
       myHand.position.set(0.2 - k * 0.08, 0.82 + k * 0.42, 0.05 + k * 0.6);
@@ -754,6 +757,13 @@ export function createView(canvas, CFG) {
       const both = s.amb2 && ambFocus2 && A.phase === 'omen';
       wantLook.lerp(both ? ambFocus.clone().lerp(ambFocus2, 0.5) : ambFocus, k * 0.9);
       fov = lerp(FOV, FOV * (both ? 0.95 : 0.62), k); // 目をこらす
+    }
+    if (c.mode === 'tps') {
+      // 背中越し：プレイヤーの後ろ上から、教室の前のほうを見る
+      const P = c.target;
+      want.lerp(new THREE.Vector3(P.x, 3.0, P.z + 3.0), c.k);
+      wantLook.lerp(new THREE.Vector3(P.x, 0.6, P.z - 1.6), c.k);
+      fov = lerp(fov, 60, c.k);
     }
     if (c.mode === 'teacher' || c.mode === 'student') {
       const target = c.mode === 'teacher' ? teacherFace() : headWorld(npcObj.get(c.npc)?.head || teacher);
@@ -789,6 +799,29 @@ export function createView(canvas, CFG) {
     renderer.render(scene, camera);
   }
   const IDENT = new THREE.Quaternion();
+
+  // ───────── TPS の分身（同じ板を使い回す。影は落とさない） ─────────
+  const tpsPool = [];
+  function updateTpsClones(list) {
+    list.forEach((c, i) => {
+      let m = tpsPool[i];
+      if (!m) {
+        m = makePlank('full');
+        sizePlank(m);
+        m.castShadow = false;
+        scene.add(m);
+        tpsPool[i] = m;
+      }
+      const toCam = Math.atan2(camera.position.x - c.x, camera.position.z - c.z);
+      const sp = c.spawn < 1 ? Math.sin(c.spawn * Math.PI * 0.75) / Math.sin(Math.PI * 0.75) : 1; // ポンと出てくる
+      m.visible = true;
+      m.position.set(c.x, (c.z < ROOM.front + 1.9 ? STAGE_H : 0) + Math.abs(Math.sin(performance.now() * (c.chase ? 0.02 : 0.011) + i)) * 0.04, c.z);
+      m.rotation.set(0, toCam, c.chase ? Math.sin(performance.now() * 0.02) * 0.08 : 0);
+      m.material = Math.cos(c.look - toCam) > 0 ? fullMat : silMat;
+      m.scale.set(BODY_H * TB.aspect * sp, BODY_H * sp, 1);
+    });
+    for (let i = list.length; i < tpsPool.length; i++) tpsPool[i].visible = false;
+  }
 
   // ───────── 視界の扇形（床に半透明の赤）。game.js が光線の長さを計算し、判定にも同じものを使う ─────────
   // 机などの上にも見えるように、奥行きを気にせず床の上に描く（顔の板はその上に描かれる）
@@ -1199,9 +1232,28 @@ export function createView(canvas, CFG) {
       o.props.visible = false;
       return;
     }
-    o.props.visible = n.state !== 'leaving' && n.state !== 'peek';
+    o.props.visible = n.state !== 'leaving' && n.state !== 'peek' && n.state !== 'free';
     o.props.position.set(x, 0, z);
     o.props.rotation.y = 0;
+    if (n.state === 'free') {
+      // TPS：立ち上がって歩く（食べている間は止まって箸を動かす）
+      const P = n.pos;
+      const step = Math.sin(P.walk * 14);
+      o.g.visible = true;
+      o.g.position.set(P.x, Math.abs(step) * 0.03 + (P.z < ROOM.front + 1.95 ? STAGE_H : 0), P.z);
+      o.g.rotation.y = P.ang;
+      o.legs.rotation.x = step * 0.4;
+      o.legs.position.set(0, 0.06, 0);
+      o.torso.position.y = 0.18;
+      o.head.position.set(0, 1.3, 0);
+      o.head.scale.setScalar(1.25);
+      o.chop.visible = P.eating;
+      const k = P.eating ? Math.abs(Math.sin(n.chew * 10)) : 0;
+      o.hands[0].position.set(-0.2, 0.95, 0.25);
+      o.hands[1].position.set(0.2, 0.9 + k * 0.3, 0.28);
+      o.tilt = null;
+      return;
+    }
     if (n.state === 'seated') {
       const eating = n.hide <= 0.05;
       const bob = eating ? Math.sin(n.chew * 12) * 0.02 : 0;
@@ -1316,6 +1368,7 @@ export function createView(canvas, CFG) {
       const f = i ? ambFocus2 : ambFocus;
       return f ? project(f) : null;
     },
+    cloneHead: (i) => (tpsPool[i] ? project(tpsPool[i].localToWorld(tpsPool[i].userData.head.clone())) : null),
     npcHead: (n) => (npcObj.has(n) ? project(headWorld(npcObj.get(n).head)) : null),
   };
 }
