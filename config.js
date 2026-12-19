@@ -81,10 +81,10 @@ window.HAYABEN_CONFIG = {
       file: './assets/voices/abunai.mp3',
       line: '危ない！危ない！',
       who: null, // しゃべる生徒の id。null なら、その回は席にいる生徒からランダムに1人（遠藤とプレイヤーは除く）
-      warnChance: 0.6, // 予兆のときに言う確率
-      safeChance: 0.5, // 見つからずに済んだときに言う確率
-      intervalMin: 4, // 一度言ったら、次はこの秒数以上あける（ほかのボイスとは重ならない）
-      intervalMax: 8,
+      warnChance: 0.35, // 予兆のときに言う確率
+      safeChance: 0.25, // 見つからずに済んだときに言う確率
+      intervalMin: 8, // 一度言ったら、次はこの秒数以上あける（ほかのボイスとは重ならない）
+      intervalMax: 14,
     },
   },
 
