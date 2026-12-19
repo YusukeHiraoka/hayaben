@@ -175,9 +175,17 @@
   }
 
   // ───────── クラスメイト ─────────
-  // 席：奥から3列×3人（奥ほど小さい）。x, y は頭の中心、s は大きさ
+  // 席：奥から3列（奥ほど小さい）。人数に合わせて1列の人数を増やす。x, y は頭の中心、s は大きさ
   const SEATS = [];
-  [[290, 0.7], [346, 0.84], [404, 0.98]].forEach(([y, s]) => [-1, 0, 1].forEach((c) => SEATS.push({ x: 180 + c * 112 * (0.55 + s * 0.45), y, s })));
+  {
+    const need = Math.max(9, CFG.students.length - 1);
+    const rows = [[290, 0.7], [346, 0.84], [404, 0.98]];
+    rows.forEach(([y, s], ri) => {
+      const cnt = Math.floor(need / 3) + (ri >= 3 - (need % 3) ? 1 : 0); // 余りは手前の列に
+      const gap = Math.min(112, 300 / cnt) * (0.55 + s * 0.45);
+      for (let c = 0; c < cnt; c++) SEATS.push({ x: 180 + (c - (cnt - 1) / 2) * gap, y, s });
+    });
+  }
   const DOOR = { x: -30, y: 250 };
 
   /** 退出の時刻（秒）：config の times があればそれ、なければ firstAt から約 interval 秒ごと */
@@ -408,8 +416,15 @@
 
   /** 顔（丸く切り抜いた写真）。写真の位置と大きさは config の offsetX / offsetY / scale で合わせる */
   function drawFace(who, x, y, r) {
-    circle(x, y, r + 1.5, '#2b2620');
     const img = faces.get(who);
+    // 背景を透過した切り抜き写真（cutout: true）は丸で切らずに、頭の形のまま描く
+    if (img && who.cutout) {
+      const s = who.scale || 1;
+      const size = 3 * r * s; // 画像の1辺。顔がだいたい丸の大きさに収まる
+      ctx.drawImage(img, x - size / 2 + (who.offsetX || 0) * r, y - size * 0.556 + (who.offsetY || 0) * r, size, size);
+      return;
+    }
+    circle(x, y, r + 1.5, '#2b2620');
     if (!img) {
       circle(x, y, r, nameColor(who.name));
       text(who.name, x, y, Math.max(7, r * 0.42), '#fff');
