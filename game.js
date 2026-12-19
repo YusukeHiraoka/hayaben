@@ -1,6 +1,6 @@
 // ミヤタカンタにバレずに早弁せよ（本体）
 // 教室・先生・クラスメイトは scene3d.js（Three.js）で3Dに描き、文字や演出はその上の 2D キャンバス（縦長 360×640 の座標）に重ねる
-import { createView } from './scene3d.js';
+import { createView } from './scene3d.js?v=20261219c';
 (() => {
   'use strict';
   const CFG = window.HAYABEN_CONFIG;
