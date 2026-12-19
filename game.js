@@ -1,12 +1,28 @@
 // ミヤタカンタにバレずに早弁せよ（本体）
 // 教室・先生・クラスメイトは scene3d.js（Three.js）で3Dに描き、文字や演出はその上の 2D キャンバス（縦長 360×640 の座標）に重ねる
-import { createView } from './scene3d.js?v=20261219g';
+import { createView } from './scene3d.js?v=20261219h';
 (() => {
   'use strict';
   const CFG = window.HAYABEN_CONFIG;
+  const URLP = new URLSearchParams(location.search);
   const D = CFG.difficulty;
   const W = 360;
   const H = 640;
+
+  // ───────── スマホでズームさせない（iOS Safari・LINE のブラウザ対策） ─────────
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+  let lastTouchEnd = 0;
+  document.addEventListener(
+    'touchend',
+    (e) => {
+      const now = performance.now();
+      // 短い間隔の2回目のタップ（ダブルタップのズーム）を止める。画面のパネルのボタンは touch-action で止まっているので除く
+      if (now - lastTouchEnd < 350 && !e.target.closest?.('.panel')) e.preventDefault();
+      lastTouchEnd = now;
+    },
+    { passive: false },
+  );
+  document.addEventListener('touchmove', (e) => e.touches.length > 1 && e.preventDefault(), { passive: false }); // ピンチ
 
   // ───────── 画面の大きさ ─────────
   const cv = document.getElementById('game');
@@ -93,7 +109,9 @@ import { createView } from './scene3d.js?v=20261219g';
     },
     secret: () => [523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, f, 0.1, 0.4, i * 0.18)),
     // びっくり登場
-    step: () => tone('sine', 120, 55, 0.3, 0.09), // 足音
+    step: (v = 1) => tone('sine', 120, 55, 0.3 * v, 0.09), // 足音
+    skill: () => (noise(0.2, 0.35, 1500), [660, 880, 1320].forEach((f, i) => tone('square', f, f * 1.5, 0.1, 0.12, i * 0.07))), // カットイン
+    ready: () => tone('triangle', 1200, 1800, 0.08, 0.15), // スキルゲージ満タン
     bang: () => (tone('square', 85, 35, 0.3, 0.35), noise(0.3, 0.3, 150)), // バーン！
     glass: () => {
       noise(0.4, 0.8, 2500);
@@ -232,6 +250,9 @@ import { createView } from './scene3d.js?v=20261219g';
   let tauntAt = 0; // 次に遠藤が「ほらこいよ」と言う時刻
   let hallT = 0; // 廊下から声が聞こえている残り時間
   let overKind = null; // どこから現れた先生にやられたか（黒板の前なら null）
+  let stagePhase = 'class'; // class（教室：通常・びっくり登場・見回り） | tps | boss | ending
+  let stageIntro = null; // 段階が切りかわるときの演出 { kind, t }
+  function bossBomb() {} // ラスボス戦で入れる
   let replaying = false; // 図鑑から登場シーンを見直している
   /** 図鑑：やられた登場の種類 */
   let ambZukan = new Set(load('hayaben.ambush', []));
@@ -272,6 +293,9 @@ import { createView } from './scene3d.js?v=20261219g';
     abunaiWho = null;
     overT = 0;
     shake = 0;
+    Object.assign(skill, { gauge: URLP.get('skill') === 'full' ? 1 : 0, t: 0, cut: 0, flash: 0 }); // ?skill=full で満タンから
+    stagePhase = 'class';
+    stageIntro = null;
     show('title', false);
     show('result', false);
     resultShown = false;
@@ -638,6 +662,7 @@ import { createView } from './scene3d.js?v=20261219g';
       P.cover = Math.max(0, P.cover - dt / 0.08); // 教科書を倒す
       if (P.cover <= 0) {
         P.eat += dt * D.eatSpeed;
+        addGauge(dt * D.eatSpeed * (SK.gaugePerBento ?? 0.6));
         const before = Math.floor(P.chew * 4);
         P.chew += dt;
         if (Math.floor(P.chew * 4) !== before) sfx.chew();
@@ -653,25 +678,96 @@ import { createView } from './scene3d.js?v=20261219g';
     }
   }
 
-  // ───────── 入力（長押し） ─────────
-  const press = (v) => {
-    if (mode === 'play' && !cut) player.holding = v;
+  // ───────── 入力 ─────────
+  // 指ごとに役わり（eat 食べる・skill・stick 移動・drag なぞって移動・focus 集中・bomb）を決める
+  const keys = new Set();
+  const ptrs = new Map();
+  const toLogical = (e) => {
+    const r = cv.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
   };
+  /** いまの画面にあるボタン（画面の座標） */
+  function uiButtons() {
+    const out = [];
+    if (mode !== 'play' || cut) return out;
+    if (mySkill()) out.push(stagePhase === 'boss' ? { id: 'skill', x: W - 120, y: 592, r: 26 } : stagePhase === 'tps' ? { id: 'skill', x: W - 62, y: 486, r: 28 } : { id: 'skill', x: W - 44, y: 548, r: 28 });
+    if (stagePhase === 'tps') out.push({ id: 'eat', x: W - 62, y: 578, r: 40 });
+    if (stagePhase === 'boss') out.push({ id: 'focus', x: W - 52, y: 590, r: 34 }, { id: 'bomb', x: W - 52, y: 512, r: 26 });
+    return out;
+  }
+  const STICK_R = 50;
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'Space') {
-      e.preventDefault();
-      if (!e.repeat) press(true);
-    }
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    if (e.repeat) return;
+    keys.add(e.code);
+    if (e.code === 'KeyE') activateSkill();
+    if (e.code === 'KeyX') bossBomb();
   });
-  window.addEventListener('keyup', (e) => e.code === 'Space' && press(false));
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
   cv.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     cv.setPointerCapture(e.pointerId);
-    press(true);
+    const p = toLogical(e);
+    const b = uiButtons().find((b) => Math.hypot(p.x - b.x, p.y - b.y) < b.r + 8);
+    let role = b ? b.id : stagePhase === 'tps' ? (p.x < W / 2 ? 'stick' : 'eat') : stagePhase === 'boss' ? 'drag' : 'eat';
+    ptrs.set(e.pointerId, { role, x: p.x, y: p.y, sx: p.x, sy: p.y });
+    if (role === 'skill') activateSkill();
+    if (role === 'bomb') bossBomb();
   });
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) cv.addEventListener(ev, () => press(false));
-  window.addEventListener('blur', () => press(false));
+  cv.addEventListener('pointermove', (e) => {
+    const q = ptrs.get(e.pointerId);
+    if (!q) return;
+    const p = toLogical(e);
+    if (q.role === 'drag') ((dragDX += p.x - q.x), (dragDY += p.y - q.y));
+    q.x = p.x;
+    q.y = p.y;
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) cv.addEventListener(ev, (e) => ptrs.delete(e.pointerId));
+  window.addEventListener('blur', () => (keys.clear(), ptrs.clear()));
   document.addEventListener('contextmenu', (e) => e.preventDefault());
+  let dragDX = 0; // ボス戦：前のフレームからなぞった量
+  let dragDY = 0;
+  const holdInput = () => keys.has('Space') || [...ptrs.values()].some((q) => q.role === 'eat');
+  const focusInput = () => keys.has('ShiftLeft') || keys.has('ShiftRight') || [...ptrs.values()].some((q) => q.role === 'focus');
+  /** 移動の入力（-1〜1）。スティックかキー */
+  function moveInput() {
+    let x = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    let y = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
+    const st = [...ptrs.values()].find((q) => q.role === 'stick');
+    if (st) {
+      x = clamp((st.x - st.sx) / STICK_R, -1, 1);
+      y = clamp((st.y - st.sy) / STICK_R, -1, 1);
+    }
+    const l = Math.hypot(x, y);
+    return l > 1 ? { x: x / l, y: y / l } : { x, y };
+  }
+
+  // ───────── 得意スキル ─────────
+  const SK = CFG.skills || { enabled: false, list: {} };
+  const skill = { gauge: 0, t: 0, cut: 0, flash: 0 }; // t：効果の残り秒、cut：カットインの残り秒
+  const mySkill = () => (SK.enabled && me && SK.list[me.id]) || null;
+  const skillOn = (id) => skill.t > 0 && me && me.id === id; // その人のスキルが発動中か
+  const skillReady = () => !!mySkill() && skill.gauge >= 1 && skill.t <= 0 && skill.cut <= 0;
+  function addGauge(v) {
+    if (!mySkill() || skill.t > 0 || skill.cut > 0) return;
+    const was = skill.gauge;
+    skill.gauge = Math.min(1, skill.gauge + v);
+    if (was < 1 && skill.gauge >= 1) sfx.ready();
+  }
+  function activateSkill() {
+    if (mode !== 'play' || cut || !skillReady() || stageIntro) return;
+    skill.gauge = 0;
+    skill.cut = SK.cutinTime ?? 1.1;
+    sfx.skill();
+  }
+  /** カットインが終わって効果が始まる */
+  function startSkillEffect() {
+    const S = mySkill();
+    skill.t = S.duration;
+    onSkillStart(me.id, S);
+  }
+  // スキルの中身は段階6で入れる（ここでは土台だけ）
+  function onSkillStart() {}
 
   // ───────── 描画のための小道具 ─────────
   function rr(x, y, w, h, r, fill) {
@@ -966,6 +1062,69 @@ import { createView } from './scene3d.js?v=20261219g';
     rr(236, 18, 108 * anger, 14, 7, '#e8473c');
   }
 
+  /** スキル：ボタン（ゲージの輪・満タンで光る）と、発動中の残り時間 */
+  function drawSkillUi() {
+    const S = mySkill();
+    if (!S) return;
+    const b = uiButtons().find((x) => x.id === 'skill');
+    if (b) {
+      const ready = skillReady();
+      const pulse = ready ? 0.5 + 0.5 * Math.sin(performance.now() / 120) : 0;
+      if (ready) circle(b.x, b.y, b.r + 6 + pulse * 4, `rgba(255,220,80,${0.35 + pulse * 0.3})`);
+      circle(b.x, b.y, b.r, ready ? '#e8573c' : 'rgba(0,0,0,0.55)');
+      ctx.strokeStyle = skill.t > 0 ? '#7fe0ff' : '#ffe08a';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r - 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (skill.t > 0 ? skill.t / S.duration : skill.gauge));
+      ctx.stroke();
+      text(skill.t > 0 ? '発動中' : 'スキル', b.x, b.y - 4, 12, '#fff');
+      text(skill.t > 0 ? `${skill.t.toFixed(1)}` : ready ? 'E' : `${Math.floor(skill.gauge * 100)}%`, b.x, b.y + 10, 10, '#fff', 700);
+    }
+    if (skill.t > 0) {
+      rr(8, 56, 200, 22, 11, 'rgba(20,60,90,0.8)');
+      text(`★ ${S.name}`, 16, 67, 12, '#fff', 900, 'left');
+      rr(150, 63, 52 * (skill.t / S.duration), 8, 4, '#7fe0ff');
+    }
+  }
+  /** スキルのカットイン：顔写真のアップ＋技名 */
+  function drawCutin() {
+    const S = mySkill();
+    const T = SK.cutinTime ?? 1.1;
+    const t = T - skill.cut; // 0 → T
+    const inK = clamp(t / 0.18, 0, 1);
+    const outK = clamp(skill.cut / 0.18, 0, 1);
+    const k = Math.min(inK, outK);
+    ctx.fillStyle = `rgba(0,0,0,${0.45 * k})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate((1 - inK) * -W + (1 - outK) * W, 0);
+    // ななめの帯
+    ctx.beginPath();
+    ctx.moveTo(0, 210);
+    ctx.lineTo(W, 170);
+    ctx.lineTo(W, 380);
+    ctx.lineTo(0, 420);
+    ctx.closePath();
+    ctx.fillStyle = '#e8573c';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,240,180,0.5)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 14; i++) {
+      const y = 190 + ((i * 23 + t * 900) % 220);
+      ctx.beginPath();
+      ctx.moveTo(0, y + 20);
+      ctx.lineTo(W, y - 20);
+      ctx.stroke();
+    }
+    drawFace(me, 95, 295, 78 + Math.sin(t * 30) * 2);
+    text(me.name, 250, 245, 18, '#ffe08a');
+    ctx.font = '900 26px sans-serif';
+    const tw = ctx.measureText(S.name).width;
+    text(S.name, 250, 290, Math.min(26, (26 * 190) / tw), '#fff');
+    text('発動！', 250, 330, 22, '#ffe08a');
+    ctx.restore();
+  }
+
   /** ゲームオーバー：カメラが先生のブチギレ顔へズームイン（3D）。赤いフラッシュ・怒りマーク・怒鳴りセリフを重ねる */
   function drawOver() {
     const k = clamp(overT / 0.35, 0, 1);
@@ -1009,8 +1168,10 @@ import { createView } from './scene3d.js?v=20261219g';
       fps = lerp(fps, 1 / Math.max(lastDt, 0.001), 0.05);
       text(`${fps.toFixed(0)}fps  描画${view.calls()}回`, W - 8, 62, 11, '#ff0', 700, 'right');
     }
+    if (mode === 'play' && !cut) drawSkillUi();
     if (cut) drawCut();
     if (banner && !cut) drawBanner(lastDt);
+    if (skill.cut > 0) drawCutin();
     if (mode === 'over') drawOver();
     if (mode === 'secret') drawSecret();
   }
@@ -1199,6 +1360,8 @@ import { createView } from './scene3d.js?v=20261219g';
       };
       pick.appendChild(b);
     }
+    const S = me && SK.enabled && SK.list[me.id];
+    $('skillInfo').innerHTML = S ? `<b>得意スキル「${S.name}」</b><br>${S.desc}` : '';
     $('startBtn').disabled = !me;
     $('startBtn').textContent = me ? `${me.name}でスタート` : '自分を選んでね';
   }
@@ -1232,9 +1395,16 @@ import { createView } from './scene3d.js?v=20261219g';
       shake = Math.max(0, shake - dt * 1.2);
       updateAmb(dt);
       updateNpcs(dt);
+    } else if (mode === 'play' && skill.cut > 0) {
+      // カットイン中は止まる
+      player.holding = false;
+      skill.cut -= dt;
+      if (skill.cut <= 0) startSkillEffect();
     } else if (mode === 'play' && cut) updateCut(dt);
     else if (mode === 'play') {
       time += dt;
+      player.holding = holdInput();
+      skill.t = Math.max(0, skill.t - dt);
       shake = Math.max(0, shake - dt * 1.5);
       updatePlayer(dt);
       updateTeacher(dt);

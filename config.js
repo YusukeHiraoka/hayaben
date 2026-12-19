@@ -131,6 +131,116 @@ window.HAYABEN_CONFIG = {
     },
   },
 
+  // ゲーム全体の段階（秒）。びっくり登場の始まりは surprise.startAt
+  // URL に ?stage=surprise / patrol / tps / boss をつけると、その段階から始められる（ボス戦は ?allies=5 で仲間の人数も）
+  stages: {
+    patrolAt: 120, // 見回りモードが始まる
+    tpsAt: 210, // 最終決戦（TPS視点）が始まる
+    tpsDuration: 60, // TPSでこの秒数を生き残るとラスボス戦
+  },
+
+  // キャラごとの得意スキル。食べるとゲージがたまり、満タンで「スキル」ボタン（PCは E キー）
+  // duration：効果の秒数。overLine：発動中に見つかったときの本人のひとこと。dodgeLine：スキルで振り向きをかわしたときの先生のひとこと
+  // ［STG］はラスボス戦での効果
+  skills: {
+    enabled: true,
+    gaugePerBento: 0.6, // 弁当1個ぶん食べるとたまる量（1 で満タン）
+    gaugeBoss: 0.012, // ラスボス戦：ボスに1発当てるとたまる量
+    gaugeGraze: 0.01, // ラスボス戦：グレイズ1回でたまる量
+    cutinTime: 1.1, // カットインの秒数（この間はゲームが止まる）
+    list: {
+      satake: { name: '軍艦握りフェイント', duration: 6, desc: '回転寿司みさきの腕前。軍艦を握って「へいお待ち！」と客に出すふりをして自分で食べる。発動中は振り向かれても1回セーフ。軍艦1個で大きく食べ進む。［STG］軍艦を横に広がる弾で撃つ', overLine: '客に出すやつです！', dodgeLine: '……ん？握ってるだけか', boost: 0.5 },
+      endo: { name: 'はま寿司タイム', duration: 8, desc: '机にミニ回転レーン。「ピンポーン」で皿が届く。皿が手元に来た瞬間に長押しすると1皿でぐっと食べ進む。［STG］皿を手裏剣のように投げる', overLine: 'ご注文の品です！', dodgeLine: '……ん？気のせいか', plate: 0.3, plateEvery: 1.2 },
+      yuta: { name: 'ニートタイム', duration: 7, desc: '画面が色あせて「zzz…」。先生の動きが全部スローになる。お土産のお菓子も食べられて、食べるのも速い。［STG］ボスの弾がスロー', overLine: '働いたら負けなんで', dodgeLine: '……なんか眠いな', slow: 0.4, eatMul: 1.5 },
+      kano: { name: '個別指導', duration: 8, desc: '近くのクラスメイト1人に弁当を分けて指導。その人は次に捕まるはずの1回を回避。自分の食べる速さも上がる。［STG］仲間1人の攻撃力が大きく上がる', overLine: 'これは指導の一環です！', dodgeLine: '……ん？教えてるだけか', eatMul: 1.8 },
+      yusuke: { name: '集団授業', duration: 8, desc: 'クラス全員に「早弁の解き方」を授業。席にいる全員がしばらく捕まらない。人数が多いほど自分の食べる速さも上がる。［STG］仲間全員の連射が速くなる', overLine: '今は授業中なんで！', dodgeLine: '……ん？自習か', eatPerPerson: 0.15 },
+      fujita: { name: 'バイク', duration: 5, desc: '窓の外でエンジンを「ブォンブォン！」。先生が窓を見に行く（その間は安全）。バイク便で弁当が1個ぶん届く。TPSではバイクで高速移動。［STG］バイクで突進して通り道の弾を消す', overLine: 'エンジンかけっぱなしでした！', dodgeLine: 'うるさいバイクだな……', tpsSpeed: 2.2 },
+      miyazato: { name: '中華街モード', duration: 8, desc: '赤い提灯が下がり、肉まん・小籠包・餃子・ごま団子が次々に出る。続けて食べるとコンボでボーナス。［STG］小籠包を連射し、ときどき大きな肉まん弾', overLine: '横浜の味です！', dodgeLine: '……ん？いい匂いがするな', comboEvery: 0.8, comboBonus: 0.08 },
+      komiya: { name: '受験飯', duration: 8, desc: '4浪の経験で、先生が振り向くまでの残り時間が「あと○秒」と見える。おにぎりの山を猛スピードで食べる。［STG］ボスの次の攻撃の予告線が見える', overLine: '受験生なんで！', dodgeLine: '……ん？気のせいか', eatMul: 2.2 },
+      okada: { name: 'インキャの極み', duration: 7, desc: '存在感ゼロで体が半透明。発動中は振り向きや視界に1回入っても気づかれない。誰も話しかけてこない。［STG］数秒間当たり判定が消える', overLine: 'あ、いたんですけど…', dodgeLine: '……ん？誰もいないか', ghostSec: 3 },
+      hoshino: { name: '大食い×天文学部', duration: 6, desc: '食べるほど体が大きくなり、食べる速さが上がるが見つかりやすくなる。発動中は最大サイズで爆食い。最後に流れ星を呼び、先生が「おっ」と見とれて数秒止まる。［STG］星形の弾を放射状に撃ち、最後に流れ星がボスに落ちて大ダメージ', overLine: 'まだ腹三分目です！', dodgeLine: 'おっ……流れ星', eatMul: 3, starStop: 3, starDamage: 0.08 },
+      hirashima: { name: '無言の圧', duration: 7, desc: '（指定がなかったので仮のスキル）黙って見つめ返すと先生がたじろぐ。発動中は先生の予兆が長くなり、見回りの視界も狭くなる。［STG］ボスの弾が小さくなる', overLine: '…………', dodgeLine: '……な、なんだその目は', warnMul: 2, fanMul: 0.6 },
+    },
+  },
+
+  // 見回りモード：先生が机の間を歩いて見回る。床の赤い扇形が先生の視界
+  patrol: {
+    line: '……見回りだ',
+    walkSpeed: 0.9, // 歩く速さ（m/秒）。lateWalkSpeed へだんだん速くなる
+    lateWalkSpeed: 1.6,
+    fanAngle: 50, // 視界の広さ（度）→ lateFanAngle
+    lateFanAngle: 80,
+    fanLength: 3.2, // 視界の長さ（m）→ lateFanLength
+    lateFanLength: 5.0,
+    lateAt: 90, // 見回りが始まってからこの秒で一番きびしくなる
+    sweep: 35, // 首振りの幅（度）
+    sweepSpeed: 1.6, // 首振りの速さ
+    quickTurnChance: 0.25, // 1秒あたりの、急にクルッと振り向く確率
+    quickTurnOmen: 0.5, // クルッと振り向く前の予兆（「!?」が出る秒数）
+    walkMin: 8, // 見回りを続ける秒数
+    walkMax: 14,
+    boardChance: 0.35, // 見回りのあとに黒板の前へ戻る確率（戻ったら少し板書して、また見回り）
+    warnDist: 1.0, // 扇形のふちからこの距離（m）より近いと、ふちが点滅する
+  },
+
+  // 最終決戦（TPS視点）
+  tps: {
+    line: '……もう許さん',
+    banner: '移動キー解禁！',
+    moveSpeed: 2.6, // プレイヤーの移動の速さ（m/秒）
+    clonesStart: 2, // 分身の数（はじめ）→ clonesMax まで増える
+    clonesMax: 6,
+    cloneEvery: 10, // この秒数ごとに1人増える
+    cloneSpeed: 0.9, // 分身の歩く速さ → lateCloneSpeed
+    lateCloneSpeed: 1.6,
+    fanAngle: 60, // 分身の視界の広さ（度）
+    fanLength: 3.5, // 分身の視界の長さ（m）
+    susUp: 0.7, // 扇形の中にいると、あやしいゲージが1秒にたまる量（1 で満タン）
+    susDown: 0.4, // 扇形から出ると1秒に減る量
+    chaseChance: 0.06, // 1秒あたりの「見つけた！」と走ってくる確率
+    chaseSpeed: 2.3, // 走ってくる速さ（プレイヤーより少し遅い）
+    chaseTime: 4, // 走ってくる秒数
+    bumpDist: 0.45, // 分身とこの距離（m）まで近づくとぶつかる
+  },
+
+  // ラスボス戦（弾幕シューティング）
+  boss: {
+    image: './assets/boss/mukai_hostage.webp',
+    name: '向井謙信',
+    helpLine: '……た、助けてくれ',
+    revealLine: '今までの暴走は、全部こいつに操られていた！',
+    alliesLine: '待たせたな！',
+    laughLine: 'フハハハハ！早弁なんぞ百年早いわ！',
+    winLine: '……お前ら、よくやった。今日の早弁は見逃してやる',
+    // 画像の中の当たり判定（画像の幅・高さに対する割合）。face：向井謙信の顔（ここだけダメージ）、panel：宮田先生のパネル（当たっても「いたっ！」）
+    face: { x: 0.3, y: 0.19, r: 0.11 },
+    panel: { x0: 0.4, y0: 0.0, x1: 1.0, y1: 1.0 },
+    width: 150, // 画面に描く幅（画面は 360×640）
+    lives: 3,
+    bombs: 2,
+    invincible: 2.0, // 被弾後の無敵（秒）
+    moveSpeed: 150, // 自機の速さ（画面の点/秒）
+    focusSpeed: 60, // 低速のとき
+    hitRadius: 2.5, // 自機の当たり判定（点の半径）
+    grazeRadius: 14, // これより近くをかすめるとグレイズ
+    grazeScore: 10,
+    shotDamage: 1, // ミートボール1発のダメージ
+    shotEvery: 0.09, // 自機の連射の間隔（秒）
+    allyEvery: 0.25, // 仲間の連射の間隔
+    allyDamage: 0.5,
+    // 段階：hp（体力）、name（技名）、line（決めゼリフ）
+    phases: [
+      { hp: 160, name: 'チョーク乱れ撃ち', line: 'チョークの雨を受けてみろ！' },
+      { hp: 170, name: '黒板消しの雨', line: '粉まみれにしてやる！' },
+      { hp: 190, name: '宿題プリント渦巻き', line: '提出期限は今だ！' },
+      { hp: 260, name: '最終技「強制補習」', line: '一生帰さんぞ！！', timeLimit: 60 },
+    ],
+    bulletSpeed: 1, // ボスの弾の速さの倍率
+    density: 1, // ボスの弾の多さの倍率
+    tauntChance: 0.05, // 1秒あたりの、仲間が「ほらこいよ」と挑発する確率
+    abunaiGrazes: 6, // グレイズがこの回数続くと「危ない！危ない！」（ときどき）
+  },
+
   // 難しさ（秒）
   difficulty: {
     writeMin: 2.2, // 板書の長さ（最初）
