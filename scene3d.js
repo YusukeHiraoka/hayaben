@@ -602,6 +602,7 @@ export function createView(canvas, CFG) {
     // びっくり登場（クラスメイトの後ろから出るので、生徒を動かしたあと）
     updateAmbush(A, s);
     if (A && A.kind === 'door' && A.phase !== 'omen' && A.phase !== 'feint') doorOpen = 1.9;
+    if (s.npcs.some((n) => n.state === 'peek')) doorOpen = Math.max(doorOpen, 1.5); // 遠藤がドアから顔を出す
     door.rotation.y = lerp(door.rotation.y, -doorOpen, A && A.kind === 'door' ? 0.6 : 0.2);
 
     // 自分の机
@@ -649,13 +650,14 @@ export function createView(canvas, CFG) {
     if (c.mode === 'teacher' || c.mode === 'student') {
       const target = c.mode === 'teacher' ? teacherFace() : headWorld(npcObj.get(c.npc)?.head || teacher);
       // 先生は写真が粗いので寄りすぎない（顔が画面の3割くらい）。生徒は半分くらい
-      const dist = c.mode === 'teacher' ? (FACE_SIZE / Math.tan(((FOV / 2) * Math.PI) / 180)) * 1.6 * (c.dist || 1) : STUDENT_HEAD / Math.tan(((FOV / 2) * Math.PI) / 180) / 1.05;
+      // 歩いて出ていく生徒は少し引いて、全身が入るように追いかける
+      const dist = c.mode === 'teacher' ? (FACE_SIZE / Math.tan(((FOV / 2) * Math.PI) / 180)) * 1.6 * (c.dist || 1) : (STUDENT_HEAD / Math.tan(((FOV / 2) * Math.PI) / 180) / 1.05) * lerp(1, 3.2, c.wide || 0);
       const dir = tmp.copy(EYE).sub(target).setY(0).normalize();
       const close = target.clone().addScaledVector(dir, dist);
-      close.y += c.mode === 'teacher' ? 0 : 0.32; // 生徒は少し上から（机の上の手が顔にかからないように）
+      close.y += c.mode === 'teacher' ? 0 : lerp(0.32, 0.5, c.wide || 0); // 生徒は少し上から（机の上の手が顔にかからないように）
       const k = c.k;
       want.lerp(close, k);
-      wantLook.lerp(target.clone().setY(target.y - (c.mode === 'teacher' ? (ambG.visible ? 0 : FACE_SIZE * 0.6) : 0.3)), k);
+      wantLook.lerp(target.clone().setY(target.y - (c.mode === 'teacher' ? (ambG.visible ? 0 : FACE_SIZE * 0.6) : lerp(0.3, 0.55, c.wide || 0))), k);
     }
     const sp = c.snap || (c.mode === 'play' && ease > 0 && T.present) ? 1 : 1 - Math.exp(-s.dt * (c.mode === 'play' ? 10 : 14));
     camPos.lerp(want, sp);
@@ -849,7 +851,7 @@ export function createView(canvas, CFG) {
       o.props.visible = false;
       return;
     }
-    o.props.visible = n.state !== 'leaving';
+    o.props.visible = n.state !== 'leaving' && n.state !== 'peek';
     o.props.position.set(x, 0, z);
     o.props.rotation.y = 0;
     if (n.state === 'seated') {
@@ -887,6 +889,24 @@ export function createView(canvas, CFG) {
         o.chop.visible = false;
         o.hands.forEach((h, i) => h.position.set((i ? 1 : -1) * 0.22, 0.95, 0.2));
       }
+      return;
+    }
+    if (n.state === 'peek') {
+      // 退出したあと：ドアからひょっこり顔を出して「ほらこいよ」と手招き
+      const tt = 1.9 - (n.peek || 0);
+      const inK = clamp(tt / 0.25, 0, 1) * clamp((n.peek || 0) / 0.25, 0, 1); // 出てきて、引っこむ
+      o.g.visible = true;
+      o.g.position.set(DOOR.x - 0.7 * inK, STAGE_H, lerp(ROOM.front - 0.6, ROOM.front + 0.45, inK)); // 廊下からドアをくぐって、画面に入るところまで出てくる
+      o.g.rotation.y = camYaw;
+      o.legs.rotation.x = 0;
+      o.legs.position.set(0, 0.06, 0);
+      o.torso.position.y = 0.18;
+      o.head.position.set(0, 1.3 + Math.sin(tt * 6) * 0.02, 0);
+      o.head.scale.setScalar(1.5);
+      o.chop.visible = false;
+      o.hands[0].position.set(-0.2, 0.75, 0.2);
+      o.hands[1].position.set(0.26, 1.05 + Math.max(0, Math.sin(tt * 13)) * 0.1, 0.3 - Math.max(0, Math.sin(tt * 13)) * 0.06);
+      o.tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.15);
       return;
     }
     // 出ていく：立って通路へ、前のドアまでトボトボ

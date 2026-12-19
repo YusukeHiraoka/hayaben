@@ -1,6 +1,6 @@
 // ミヤタカンタにバレずに早弁せよ（本体）
 // 教室・先生・クラスメイトは scene3d.js（Three.js）で3Dに描き、文字や演出はその上の 2D キャンバス（縦長 360×640 の座標）に重ねる
-import { createView } from './scene3d.js?v=20261219c';
+import { createView } from './scene3d.js?v=20261219d';
 (() => {
   'use strict';
   const CFG = window.HAYABEN_CONFIG;
@@ -299,6 +299,11 @@ import { createView } from './scene3d.js?v=20261219c';
         if (n.walk >= 1) n.state = 'gone';
         continue;
       }
+      if (n.state === 'peek') {
+        n.peek -= dt;
+        if (n.peek <= 0) n.state = 'gone';
+        continue;
+      }
       if (n.state !== 'seated') continue;
       n.next -= dt;
       if (n.next <= 0) {
@@ -337,11 +342,21 @@ import { createView } from './scene3d.js?v=20261219c';
     cut.t += dt;
     if (cut.t < 2.6) return;
     const n = cut.npc;
-    n.state = 'leaving';
-    n.walk = 0;
+    // 出ていく生徒をカメラで追いかける（ドアから出たら自分の席に戻る）
+    if (n.state === 'seated') {
+      n.state = 'leaving';
+      n.walk = 0;
+    }
+    n.walk += dt / 4.5;
+    if (n.walk < 1) return;
+    n.state = 'gone';
     cut = null;
     anger = Math.min(1, anger + D.angerPerCatch);
-    if (!amb) setState('watching', rand(D.watchMin, D.watchMax)); // 怒ったあと、もう一度こっちを見る
+    // 戻ったら先生は黒板に向き直っている（先生へのズームはしない）
+    if (!amb) {
+      teacher.face = 0;
+      setState('writing', writeDur());
+    }
     const left = npcs.filter((x) => x.state === 'seated').length;
     if (left <= 1) sfx.banner();
     if (left === 1) banner = { text: '最後の1人！', sub: CFG.teacher.lastOneLine, t: 0 };
@@ -527,16 +542,15 @@ import { createView } from './scene3d.js?v=20261219c';
     const T = teacher;
     if (amb || cut || T.state !== 'writing' || T.dur - T.t < 1.3) return; // 言い終わる前に先生が動かないときだけ
     const n = npcs.find((x) => x.who.id === HV.who);
-    if (!n) return;
+    if (!n || n.state === 'leaving' || n.state === 'peek') return;
     tauntAt = time + rand(HV.intervalMin, HV.intervalMax);
-    if (n.state === 'seated') {
-      n.taunt = 1.4;
-      voice('horakoiyo');
-    } else if (Math.random() < HV.hallwayChance) {
-      // 退出したあとは、ときどき廊下から小さく
-      voice('horakoiyo', true);
-      hallT = 1.6;
+    if (n.state === 'gone') {
+      // 退出したあとは、しゃべるときだけドアからひょっこり顔を出す
+      n.state = 'peek';
+      n.peek = 1.9;
     }
+    n.taunt = 1.4;
+    voice('horakoiyo');
   }
 
   // ───────── プレイヤー ─────────
@@ -670,7 +684,10 @@ import { createView } from './scene3d.js?v=20261219c';
 
   /** カメラ：ふだんは自分の席。捕まった場面は先生→捕まった人の顔へ、ゲームオーバーは先生のブチギレ顔へ寄る */
   function camState() {
-    if (cut) return cut.t < 1.3 ? { mode: 'teacher', k: 1 } : { mode: 'student', npc: cut.npc, k: 1 };
+    if (cut) {
+      if (cut.t < 1.3) return { mode: 'teacher', k: 1 };
+      return { mode: 'student', npc: cut.npc, k: 1, wide: cut.npc.state === 'leaving' ? clamp(cut.npc.walk / 0.15, 0, 1) : 0 };
+    }
     if (mode === 'over') return { mode: 'teacher', k: 1, dist: lerp(2.2, 1.45, clamp(overT / 0.35, 0, 1)) };
     if (mode === 'secret') return { mode: 'teacher', k: clamp(secretT / 3, 0.35, 0.8), dist: 1.6 };
     return { mode: 'play', k: 0 };

@@ -66,11 +66,11 @@ window.HAYABEN_CONFIG = {
       file: './assets/voices/endo_horakoiyo.mp3',
       line: 'ほらこいよ',
       who: 'endo', // しゃべる生徒の id（この人をプレイヤーに選んだときは出ない）
-      firstMin: 4, // 最初の1回はスタートからこの秒数のあいだに必ず出す
-      firstMax: 8,
-      intervalMin: 6, // その後はこの秒数ごとにランダム
-      intervalMax: 12,
-      hallwayChance: 0.8, // 退出したあと、廊下から聞こえる確率（出番が来るたび）
+      firstMin: 3, // 最初の1回はスタートからこの秒数のあいだに必ず出す
+      firstMax: 6,
+      intervalMin: 4, // その後はこの秒数ごとにランダム
+      intervalMax: 8,
+      hallwayChance: 0.8, // （今は使っていない）退出したあとは、しゃべるときだけドアから顔を出す
       hallwayVolume: 0.35, // 廊下から聞こえるときの音量（こもった声）
     },
     // 「なんでいんの？」：びっくり登場で先生が飛び出した瞬間（フェイントでは流さない）
