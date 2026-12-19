@@ -218,7 +218,7 @@ import { createView } from './scene3d.js';
     const T = teacher;
     for (const n of npcs) {
       if (n.state === 'leaving') {
-        n.walk += dt / 2.6;
+        n.walk += dt / 4.5; // 教壇の前を通って出ていく
         if (n.walk >= 1) n.state = 'gone';
         continue;
       }
@@ -455,25 +455,34 @@ import { createView } from './scene3d.js';
     return out;
   }
 
+  /** カメラ：ふだんは自分の席。捕まった場面は先生→捕まった人の顔へ、ゲームオーバーは先生のブチギレ顔へ寄る */
+  function camState() {
+    if (cut) return cut.t < 1.3 ? { mode: 'teacher', k: 1 } : { mode: 'student', npc: cut.npc, k: 1 };
+    if (mode === 'over') return { mode: 'teacher', k: 1, dist: lerp(1.7, 1.15, clamp(overT / 0.35, 0, 1)) };
+    if (mode === 'secret') return { mode: 'teacher', k: clamp(secretT / 3, 0.35, 0.8), dist: 1.6 };
+    return { mode: 'play', k: 0 };
+  }
+
   function render3d(dt) {
     const T = teacher;
+    const facing = mode === 'secret' || mode === 'replay' ? 1 : T.face; // 演出中は先生がこっちを向く
     view.render({
       dt,
       teacher: {
         x: T.state === 'writing' ? Math.sin(T.chalk * 1.3) * 0.9 : teacherX,
-        face: T.face,
-        writing: T.face < 0.5 && (T.state === 'writing' || T.state === 'warn'),
+        face: facing,
+        writing: facing < 0.5 && (T.state === 'writing' || T.state === 'warn'),
         twitch: T.twitch,
         chalk: T.chalk,
       },
       player,
       npcs,
       board: boardLines(),
-      cam: { mode: 'play', k: 0 },
+      cam: camState(),
       shake,
-      anger: 0,
+      anger: mode === 'over' ? clamp(overT / 0.35, 0, 1) : 0,
       duel,
-      sunset: false,
+      sunset: mode === 'secret',
     });
     if (T.state === 'writing') teacherX = Math.sin(T.chalk * 1.3) * 0.9;
   }
@@ -503,6 +512,7 @@ import { createView } from './scene3d.js';
       const h = view.npcHead(n);
       if (!h) continue;
       if (n.state === 'leaving') {
+        text(n.who.name, h.x, h.y + 34, 11, '#fff');
         ctx.strokeStyle = 'rgba(70,90,160,0.8)';
         ctx.lineWidth = 2;
         for (let i = -1; i <= 1; i++) {
@@ -522,44 +532,50 @@ import { createView } from './scene3d.js';
     text(P.holding ? 'もぐもぐ…' : '長押しで食べる（離すと隠す）', W / 2, 615, 14, '#fff');
   }
 
-  /** 「〇〇！出ていけ！」：先生の顔アップと、捕まった生徒 */
+  /** 「〇〇！出ていけ！」：カメラが先生の顔に寄り、次に捕まった生徒の顔へ振られる（3D）。ここでは文字と集中線を重ねる */
+  function speedLines(cx, cy, a, t) {
+    ctx.strokeStyle = `rgba(255,255,255,${a})`;
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 36; i++) {
+      const ang = (i / 36) * Math.PI * 2 + t * 0.4;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(ang) * 190, cy + Math.sin(ang) * 230);
+      ctx.lineTo(cx + Math.cos(ang) * 520, cy + Math.sin(ang) * 520);
+      ctx.stroke();
+    }
+  }
   function drawCut() {
     const t = cut.t;
     const n = cut.npc;
     const k = clamp(t / 0.25, 0, 1);
-    ctx.fillStyle = `rgba(10,10,20,${0.75 * k})`;
+    // ふちを暗く（真ん中の顔は見せる）
+    const g = ctx.createRadialGradient(W / 2, 250, 120, W / 2, 300, 420);
+    g.addColorStop(0, 'rgba(10,10,20,0)');
+    g.addColorStop(1, `rgba(10,10,20,${0.7 * k})`);
+    ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
-    // 集中線
-    ctx.strokeStyle = `rgba(255,255,255,${0.12 * k})`;
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 36; i++) {
-      const a = (i / 36) * Math.PI * 2 + t * 0.4;
-      ctx.beginPath();
-      ctx.moveTo(180 + Math.cos(a) * 120, 230 + Math.sin(a) * 120);
-      ctx.lineTo(180 + Math.cos(a) * 520, 230 + Math.sin(a) * 520);
-      ctx.stroke();
-    }
-    const r = lerp(30, 96, 1 - Math.pow(1 - k, 3));
-    const jolt = t > 0.3 && t < 0.6 ? (Math.random() - 0.5) * 8 : 0;
-    drawFace(CFG.teacher, 180 + jolt, 210, r);
-    if (t > 0.3) {
+    speedLines(W / 2, 260, 0.18 * k, t);
+    if (t > 0.3 && t < 1.3) {
       const line = CFG.teacher.catchLine.replace('{name}', n.who.name);
       ctx.font = '900 26px sans-serif';
       const tw = ctx.measureText(line).width;
-      const size = Math.min(30, (30 * (W - 40)) / tw);
-      rr(16, 326, W - 32, 60, 16, '#fff');
-      text(line, W / 2, 356, size, '#c0392b');
+      const size = Math.min(32, (32 * (W - 40)) / tw);
+      const pop = 1 + Math.max(0, 0.45 - t) * 1.2;
+      ctx.save();
+      ctx.translate(W / 2, 486);
+      ctx.scale(pop, pop);
+      rr(-(W - 32) / 2, -32, W - 32, 64, 16, '#fff');
+      text(line, 0, 0, size, '#c0392b');
+      ctx.restore();
     }
-    if (t > 0.9) {
-      // 捕まった生徒
-      const sk = clamp((t - 0.9) / 0.25, 0, 1);
-      drawFace(n.who, 120, 470, 40 * sk);
-      if (t > 1.2) {
-        ctx.font = '700 15px sans-serif';
-        const w = Math.min(W - 180, ctx.measureText(n.who.exitLine).width + 22);
-        rr(170, 452, w, 36, 12, 'rgba(255,255,255,0.92)');
-        text(n.who.exitLine, 170 + w / 2, 470, Math.min(15, (15 * (w - 16)) / ctx.measureText(n.who.exitLine).width), '#2b2620', 700);
-      }
+    if (t > 1.5) {
+      // 捕まった生徒のひとこと
+      const line = n.who.exitLine;
+      ctx.font = '700 17px sans-serif';
+      const w = Math.min(W - 40, ctx.measureText(line).width + 30);
+      rr(W / 2 - w / 2, 470, w, 44, 14, 'rgba(255,255,255,0.94)');
+      text(line, W / 2, 492, Math.min(17, (17 * (w - 20)) / ctx.measureText(line).width), '#2b2620', 700);
+      text(n.who.name, W / 2, 536, 15, '#fff');
     }
   }
 
@@ -593,31 +609,22 @@ import { createView } from './scene3d.js';
     rr(236, 18, 108 * anger, 14, 7, '#e8473c');
   }
 
-  /** ゲームオーバー：先生のブチギレ顔がズームイン・赤いフラッシュ */
+  /** ゲームオーバー：カメラが先生のブチギレ顔へズームイン（3D）。赤いフラッシュ・怒りマーク・怒鳴りセリフを重ねる */
   function drawOver() {
     const k = clamp(overT / 0.35, 0, 1);
     ctx.fillStyle = `rgba(200,20,20,${0.45 * Math.max(0, 1 - overT * 1.5)})`;
     ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = `rgba(0,0,0,${0.5 * k})`;
-    ctx.fillRect(0, 0, W, H);
-    const r = lerp(26, 120, 1 - Math.pow(1 - k, 3));
-    const x = 180 + (Math.random() - 0.5) * 8 * shake;
-    const y = lerp(128, 280, k);
-    drawFace(CFG.teacher, x, y, r);
-    // ブチギレ：顔を赤く
-    ctx.globalCompositeOperation = 'multiply';
-    circle(x, y, r, `rgba(255,${Math.round(lerp(255, 120, k))},${Math.round(lerp(255, 110, k))},1)`);
-    ctx.globalCompositeOperation = 'source-over';
+    speedLines(W / 2, 280, 0.16 * k, overT);
     // 怒りマーク
     if (k > 0.6) {
       ctx.strokeStyle = '#e8273c';
-      ctx.lineWidth = 6;
-      const ax = x + r * 0.7,
-        ay = y - r * 0.8;
+      ctx.lineWidth = 7;
+      const ax = W * 0.8,
+        ay = 165;
       for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
         ctx.beginPath();
-        ctx.moveTo(ax + dx * 6, ay + dy * 16);
-        ctx.quadraticCurveTo(ax + dx * 6, ay + dy * 6, ax + dx * 16, ay + dy * 6);
+        ctx.moveTo(ax + dx * 7, ay + dy * 19);
+        ctx.quadraticCurveTo(ax + dx * 7, ay + dy * 7, ax + dx * 19, ay + dy * 7);
         ctx.stroke();
       }
     }
@@ -637,8 +644,10 @@ import { createView } from './scene3d.js';
       ctx.fillRect(0, 0, W, H);
     }
     if (mode === 'play' && !cut) drawLabels();
-    drawHint();
-    drawHud();
+    if ((mode === 'play' && !cut) || mode === 'title') {
+      drawHint();
+      drawHud();
+    }
     if (cut) drawCut();
     if (banner && !cut) drawBanner(lastDt);
     if (mode === 'over') drawOver();
@@ -649,25 +658,17 @@ import { createView } from './scene3d.js';
   let secretT = 0;
   function drawSecret() {
     const lines = CFG.teacher.secretLines;
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#f6b26b');
-    g.addColorStop(1, '#7a3d5c');
-    ctx.fillStyle = g;
+    ctx.fillStyle = 'rgba(255,140,60,0.12)'; // 夕方の色
     ctx.fillRect(0, 0, W, H);
-    // 夕日の差す窓
-    ctx.fillStyle = 'rgba(255,240,200,0.25)';
-    for (let i = 0; i < 3; i++) ctx.fillRect(30 + i * 110, 60, 80, 150);
-    const k = clamp(secretT / 0.8, 0, 1);
-    drawFace(CFG.teacher, 180, 300 - k * 20, 90);
-    text('宮田先生', 180, 410, 18, '#fff');
     const i = Math.min(lines.length - 1, Math.floor(secretT / 2.4));
     if (secretT > 0.8) {
       ctx.font = '900 18px sans-serif';
       const tw = ctx.measureText(lines[i]).width;
-      rr(20, 440, W - 40, 70, 16, 'rgba(255,255,255,0.92)');
-      text(lines[i], W / 2, 475, Math.min(18, (18 * (W - 70)) / tw), '#5c2a3d');
+      rr(20, 470, W - 40, 70, 16, 'rgba(255,255,255,0.92)');
+      text(lines[i], W / 2, 505, Math.min(18, (18 * (W - 70)) / tw), '#5c2a3d');
     }
-    text('タップでもどる', W / 2, 600, 12, 'rgba(255,255,255,0.8)', 700);
+    text('宮田先生', W / 2, 560, 18, '#fff');
+    text('タップでもどる', W / 2, 600, 12, 'rgba(255,255,255,0.85)', 700);
   }
 
   // ───────── 画面（タイトル・リザルト） ─────────
@@ -737,14 +738,16 @@ import { createView } from './scene3d.js';
   function replay(who) {
     show('zukan', false);
     mode = 'replay';
-    npcs = [];
-    cut = { npc: { who }, t: 0 };
+    const n = { who, seat: SEATS[Math.floor(SEATS.length / 2)], state: 'seated', hide: 1, eating: false, chew: 0, next: 99, walk: 0, exitAt: 0 };
+    npcs = [n];
+    cut = { npc: n, t: 0 };
     sfx.caught();
   }
   function playSecret() {
     show('zukan', false);
     mode = 'secret';
     secretT = 0;
+    npcs = []; // 先生と2人きり
     sfx.secret();
   }
   cv.addEventListener('pointerdown', () => {
@@ -799,7 +802,7 @@ import { createView } from './scene3d.js';
     lastDt = dt;
     if (mode === 'replay') {
       cut.t += dt;
-      if (cut.t > 2.8) showZukan();
+      if (cut.t > 2.9) showZukan();
     } else if (mode === 'secret') {
       secretT += dt;
       if (secretT > CFG.teacher.secretLines.length * 2.4 + 1.5) showZukan();

@@ -12,7 +12,7 @@ const FOV = 64;
 // 教室の大きさ
 const ROOM = { left: -4, right: 4, front: -7, back: 2.6, height: 3.2 };
 const TEACHER_Z = -5.95;
-const DOOR = new THREE.Vector3(3.9, 0, -5.0);
+const DOOR = new THREE.Vector3(3.9, 0, -5.62); // 右の壁の前の隅
 const STUDENT_HEAD = 0.64; // クラスメイトの顔の大きさ（2〜3頭身）
 const TEACHER_HEAD = 1.1;
 
@@ -435,6 +435,7 @@ export function createView(canvas, CFG) {
 
   // ───────── カメラ ─────────
   const camPos = EYE.clone();
+  let curFov = FOV;
   const camLook = new THREE.Vector3();
   const tmp = new THREE.Vector3();
   const lookAtPitch = (pos, pitch, out) => out.set(pos.x, pos.y + Math.tan(pitch) * 5, pos.z - 5);
@@ -535,13 +536,13 @@ export function createView(canvas, CFG) {
       const target = c.mode === 'teacher' ? headWorld(tHead) : headWorld(npcObj.get(c.npc)?.head || tHead);
       const size = c.mode === 'teacher' ? TEACHER_HEAD : STUDENT_HEAD;
       // 顔が画面の半分くらいになる距離
-      const dist = size / Math.tan(((FOV / 2) * Math.PI) / 180) / 1.05;
+      const dist = (size / Math.tan(((FOV / 2) * Math.PI) / 180) / 1.05) * (c.dist || 1);
       const dir = tmp.copy(EYE).sub(target).setY(0).normalize();
       const close = target.clone().addScaledVector(dir, dist);
-      close.y += c.mode === 'teacher' ? -0.05 : 0.1;
+      close.y += c.mode === 'teacher' ? -0.05 : 0.32; // 生徒は少し上から（机の上の手が顔にかからないように）
       const k = c.k;
       want.lerp(close, k);
-      wantLook.lerp(target.clone().setY(target.y - (c.mode === 'teacher' ? 0.28 : 0.2)), k);
+      wantLook.lerp(target.clone().setY(target.y - (c.mode === 'teacher' ? 0.28 : 0.3)), k);
     }
     const sp = c.snap || (c.mode === 'play' && ease > 0) ? 1 : 1 - Math.exp(-s.dt * (c.mode === 'play' ? 10 : 14));
     camPos.lerp(want, sp);
@@ -551,12 +552,14 @@ export function createView(canvas, CFG) {
       camera.position.x += (Math.random() - 0.5) * 0.08 * s.shake;
       camera.position.y += (Math.random() - 0.5) * 0.08 * s.shake;
     }
-    camera.fov = fov;
+    curFov = sp === 1 ? fov : lerp(curFov, fov, sp);
+    camera.fov = curFov;
     camera.updateProjectionMatrix();
     camera.lookAt(camLook);
 
     // 顔の板はいつもカメラに向ける（先生の顔は頭に貼ってあるので回さない）
-    for (const o of npcObj.values()) o.head.quaternion.copy(camera.quaternion).multiply(o.tilt || IDENT);
+    // 体が回っていても顔はカメラへ（親の回転を打ち消してから向ける）
+    for (const o of npcObj.values()) o.head.quaternion.copy(o.g.quaternion).invert().multiply(camera.quaternion).multiply(o.tilt || IDENT);
     renderer.render(scene, camera);
   }
   const IDENT = new THREE.Quaternion();
@@ -583,6 +586,7 @@ export function createView(canvas, CFG) {
       o.legs.position.set(0, 0.5, 0.05);
       o.torso.position.y = 0;
       o.head.position.set(0, 1.08 + bob, 0.02);
+      o.head.scale.setScalar(1);
       o.tilt = null;
       o.chop.visible = eating;
       const k = eating ? Math.abs(Math.sin(n.chew * 10)) : 0;
@@ -592,7 +596,9 @@ export function createView(canvas, CFG) {
     }
     // 出ていく：立って通路へ、前のドアまでトボトボ
     path.length = 0;
-    path.push([x, z], [2.9, z], [2.9, DOOR.z + 0.3], [DOOR.x + 0.4, DOOR.z]);
+    // 席の横の通路を前へ → 教壇に上がって黒板の前を横切り、右前のドアへ（大きな顔に隠れないように）
+    const aisle = x + (x > 0 ? -0.5 : 0.5) * (rows[0].z === z ? 0 : 1);
+    path.push([x, z], [aisle, z - 0.05], [aisle, -5.62], [DOOR.x + 0.4, -5.62]);
     const k = clamp(n.walk, 0, 1);
     const stand = clamp(k / 0.1, 0, 1);
     const wk = clamp((k - 0.1) / 0.9, 0, 1);
@@ -620,12 +626,13 @@ export function createView(canvas, CFG) {
       d -= lens[i];
     }
     const step = Math.sin(wk * 40);
-    o.g.position.set(px, Math.abs(step) * 0.03 * stand, pz);
+    o.g.position.set(px, Math.abs(step) * 0.03 * stand + (pz < ROOM.front + 1.95 ? STAGE_H : 0), pz);
     o.g.rotation.y = lerp(camYaw * 0.6, dir, stand);
     o.legs.rotation.x = lerp(Math.PI / 2 - 0.1, step * 0.35, stand);
     o.legs.position.set(0, lerp(0.5, 0.06, stand), lerp(0.05, 0, stand));
     o.torso.position.y = lerp(0, 0.18, stand);
-    o.head.position.set(0, lerp(1.08, 1.2, stand) - 0.04, 0);
+    o.head.position.set(0, lerp(1.08, 1.3, stand), 0);
+    o.head.scale.setScalar(lerp(1, 1.4, stand)); // 遠くを歩くので少し大きく
     o.chop.visible = false;
     o.hands[1].position.set(0.2, 0.75, 0.26);
     o.tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.3 * stand); // しょんぼり
