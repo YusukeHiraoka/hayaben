@@ -8,7 +8,7 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #14261c; touch-action: none; overscroll-behavior: none;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
     font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif; color: #f4f1e8; }
-  #game { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: block; }
+  #three, #game { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: block; }
   /* 画面（タイトル・リザルト・図鑑）はキャンバスの上に重ねる */
   .ov { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 20, 14, 0.72); z-index: 5; }
   .ov[hidden] { display: none; }
@@ -35,6 +35,7 @@
 </style>
 </head>
 <body>
+  <canvas id="three"></canvas>
   <canvas id="game"></canvas>
 
   <!-- タイトル -->
@@ -72,6 +73,6 @@
   </div>
 
   <script src="./config.js"></script>
-  <script src="./game.js"></script>
+  <script type="module" src="./game.js"></script>
 </body>
 </html>

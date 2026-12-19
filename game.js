@@ -1,5 +1,6 @@
 // ミヤタカンタにバレずに早弁せよ（本体）
-// 画面は縦長 360×640 の座標で描き、端末の大きさに合わせて拡大する
+// 教室・先生・クラスメイトは scene3d.js（Three.js）で3Dに描き、文字や演出はその上の 2D キャンバス（縦長 360×640 の座標）に重ねる
+import { createView } from './scene3d.js';
 (() => {
   'use strict';
   const CFG = window.HAYABEN_CONFIG;
@@ -10,6 +11,7 @@
   // ───────── 画面の大きさ ─────────
   const cv = document.getElementById('game');
   let ctx = cv.getContext('2d');
+  const view = createView(document.getElementById('three'), CFG);
   let scale = 1;
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -19,6 +21,7 @@
     cv.width = Math.round(W * scale * dpr);
     cv.height = Math.round(H * scale * dpr);
     ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+    view.resize(W * scale, H * scale, dpr);
   }
   window.addEventListener('resize', resize);
   resize();
@@ -175,18 +178,8 @@
   }
 
   // ───────── クラスメイト ─────────
-  // 席：奥から3列（奥ほど小さい）。人数に合わせて1列の人数を増やす。x, y は頭の中心、s は大きさ
-  const SEATS = [];
-  {
-    const need = Math.max(9, CFG.students.length - 1);
-    const rows = [[290, 0.7], [346, 0.84], [404, 0.98]];
-    rows.forEach(([y, s], ri) => {
-      const cnt = Math.floor(need / 3) + (ri >= 3 - (need % 3) ? 1 : 0); // 余りは手前の列に
-      const gap = Math.min(112, 300 / cnt) * (0.55 + s * 0.45);
-      for (let c = 0; c < cnt; c++) SEATS.push({ x: 180 + (c - (cnt - 1) / 2) * gap, y, s });
-    });
-  }
-  const DOOR = { x: -30, y: 250 };
+  // 席の位置は 3D の教室（scene3d.js）が決める
+  const SEATS = view.seats;
 
   /** 退出の時刻（秒）：config の times があればそれ、なければ firstAt から約 interval 秒ごと */
   function exitTimes(n) {
@@ -450,108 +443,41 @@
     ctx = keep;
   }
 
-  // ───────── 描画 ─────────
-  function drawRoom() {
-    // 壁と床
-    ctx.fillStyle = '#e9dfc6';
-    ctx.fillRect(0, 0, W, 270);
-    ctx.fillStyle = '#b58a5a';
-    ctx.fillRect(0, 262, W, H - 262);
-    ctx.strokeStyle = 'rgba(80,50,20,0.25)';
-    ctx.lineWidth = 1;
-    for (let y = 280; y < H; y += 26) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
-      ctx.stroke();
-    }
-    // 黒板
-    rr(16, 58, W - 32, 140, 6, '#7a5a35');
-    rr(22, 64, W - 44, 128, 3, '#2f5a43');
-    ctx.fillStyle = '#7a5a35';
-    ctx.fillRect(22, 192, W - 44, 6); // チョーク置き
-    // 板書
+  // ───────── 描画（3D に渡す状態と、上に重ねる 2D） ─────────
+  /** 黒板に見えている行（最後の4行。書いている行は途中まで） */
+  function boardLines() {
     const T = teacher;
-    for (let i = 0; i <= T.line; i++) {
-      const idx = Math.max(0, T.line - 3) + i;
-      if (idx > T.line) break;
-      const s = CFG.boardLines[idx % CFG.boardLines.length];
-      const shown = idx === T.line ? s.slice(0, Math.floor(T.chars)) : s;
-      text(shown, 34, 82 + (idx - Math.max(0, T.line - 3)) * 26, 15, 'rgba(255,255,255,0.85)', 700, 'left');
+    const out = [];
+    for (let idx = Math.max(0, T.line - 3); idx <= T.line; idx++) {
+      const line = CFG.boardLines[idx % CFG.boardLines.length];
+      out.push(idx === T.line ? line.slice(0, Math.floor(T.chars)) : line);
     }
+    return out;
   }
 
-  function drawTeacher() {
+  function render3d(dt) {
     const T = teacher;
-    const cx = 180 + (T.state === 'writing' ? Math.sin(T.chalk * 1.3) * 26 : 0);
-    const base = 262; // 足もと
-    // 振り向き：横幅を一度細くして入れかえる
-    const f = T.face;
-    const front = f > 0.5;
-    const sx = Math.max(0.08, Math.abs(Math.cos(f * Math.PI)));
-    const twitch = Math.sin(T.twitch * 30) * T.twitch * 3;
-    ctx.save();
-    ctx.translate(cx, 0);
-    ctx.scale(sx, 1);
-    // 脚
-    rr(-20, base - 48, 16, 48, 4, '#2d3446');
-    rr(4, base - 48, 16, 48, 4, '#2d3446');
-    // 胴（スーツ）
-    rr(-34, 150 + twitch * 0.3, 68, 78, 14, '#3b4458');
-    if (front) {
-      // シャツとネクタイ
-      ctx.fillStyle = '#f4f4f0';
-      ctx.beginPath();
-      ctx.moveTo(-12, 152);
-      ctx.lineTo(12, 152);
-      ctx.lineTo(0, 196);
-      ctx.fill();
-      ctx.fillStyle = '#b83a3a';
-      ctx.beginPath();
-      ctx.moveTo(-4, 156);
-      ctx.lineTo(4, 156);
-      ctx.lineTo(6, 190);
-      ctx.lineTo(0, 198);
-      ctx.lineTo(-6, 190);
-      ctx.fill();
-    }
-    // 腕：書いているあいだは右腕を黒板へ上げる
-    const writing = !front && (T.state === 'writing' || T.state === 'warn');
-    ctx.strokeStyle = '#3b4458';
-    ctx.lineWidth = 13;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-28, 162 + twitch);
-    ctx.lineTo(-36, 218);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(28, 162 + twitch);
-    if (writing) ctx.lineTo(46, 112 + (T.state === 'writing' ? Math.sin(T.chalk * 9) * 4 : 0));
-    else ctx.lineTo(36, 218);
-    ctx.stroke();
-    if (writing) circle(46, 108, 6, '#f1c9a5');
-    // 頭
-    const hy = 128 + twitch;
-    if (front) drawFace(CFG.teacher, 0, hy, 26);
-    else {
-      circle(0, hy, 26, '#f1c9a5');
-      // 後ろ頭（髪）
-      ctx.fillStyle = '#222';
-      ctx.beginPath();
-      ctx.arc(0, hy - 2, 26, Math.PI * 0.95, Math.PI * 2.05);
-      ctx.lineTo(24, hy + 12);
-      ctx.quadraticCurveTo(0, hy + 22, -24, hy + 12);
-      ctx.fill();
-      circle(-26, hy + 2, 5, '#e8b892');
-      circle(26, hy + 2, 5, '#e8b892');
-    }
-    ctx.restore();
-    // 教卓
-    rr(118, 228, 124, 40, 4, '#8a5e33');
-    rr(118, 228, 124, 8, 4, '#a3743f');
-    // 予兆の吹き出し
-    if (T.state === 'warn') bubble(cx + 50, 104, '……ん？');
+    view.render({
+      dt,
+      teacher: {
+        x: T.state === 'writing' ? Math.sin(T.chalk * 1.3) * 0.9 : teacherX,
+        face: T.face,
+        writing: T.face < 0.5 && (T.state === 'writing' || T.state === 'warn'),
+        twitch: T.twitch,
+        chalk: T.chalk,
+      },
+      player,
+      npcs,
+      board: boardLines(),
+      cam: { mode: 'play', k: 0 },
+      shake,
+      anger: 0,
+      duel,
+      sunset: false,
+    });
+    if (T.state === 'writing') teacherX = Math.sin(T.chalk * 1.3) * 0.9;
   }
+  let teacherX = 0;
 
   function bubble(x, y, s) {
     ctx.font = '900 15px sans-serif';
@@ -566,70 +492,34 @@
     text(s, x, y, 15, '#2b2620');
   }
 
-  function drawDoor() {
-    rr(-6, 150, 26, 112, 3, '#8a5e33');
-    rr(-2, 158, 16, 40, 2, '#cfe3ea');
-    circle(15, 210, 2.5, '#d9b36b');
+  /** 3D の上に重ねる文字：先生の「……ん？」、クラスメイトの名前、しょんぼり線 */
+  function drawLabels() {
+    if (teacher.state === 'warn') {
+      const h = view.teacherHead();
+      bubble(h.x + 58, h.y - 40, '……ん？');
+    }
+    for (const n of npcs) {
+      if (n.state === 'gone') continue;
+      const h = view.npcHead(n);
+      if (!h) continue;
+      if (n.state === 'leaving') {
+        ctx.strokeStyle = 'rgba(70,90,160,0.8)';
+        ctx.lineWidth = 2;
+        for (let i = -1; i <= 1; i++) {
+          ctx.beginPath();
+          ctx.moveTo(h.x + i * 8, h.y - 34);
+          ctx.lineTo(h.x + i * 8, h.y - 20);
+          ctx.stroke();
+        }
+      }
+    }
   }
 
-  /** クラスメイト1人（席に座っている・出ていくところ） */
-  function drawNpc(n) {
-    let { x, y, s } = n.seat;
-    const leaving = n.state === 'leaving';
-    if (leaving) {
-      // トボトボ歩いてドアへ（少し上下に揺れる）
-      const k = n.walk;
-      x = lerp(x, DOOR.x, k);
-      y = lerp(y, DOOR.y, k) - Math.abs(Math.sin(k * 18)) * 3;
-      s = lerp(s, 0.66, k);
-    }
-    if (!leaving) {
-      // 机（席が空いても机は残る）
-      rr(x - 32 * s, y + 24 * s, 64 * s, 16 * s, 3 * s, '#b07d47');
-      rr(x - 32 * s, y + 38 * s, 64 * s, 6 * s, 2 * s, '#8a5e33');
-    }
-    if (n.state === 'gone') return;
-    const eating = !leaving && n.hide <= 0.05;
-    const bob = eating ? Math.sin(n.chew * 12) * 1.5 * s : 0;
-    // 体（学ラン）
-    rr(x - 22 * s, y + 10 * s, 44 * s, 30 * s, 10 * s, '#1e2a44');
-    circle(x, y + 22 * s, 1.6 * s, '#d9b36b');
-    circle(x, y + 30 * s, 1.6 * s, '#d9b36b');
-    const tilt = leaving ? 0.35 : 0;
-    ctx.save();
-    ctx.translate(x, y + bob + (leaving ? 3 * s : 0));
-    ctx.rotate(tilt);
-    drawFace(n.who, 0, 0, 15 * s);
-    ctx.restore();
-    if (leaving) {
-      // ズーン…
-      ctx.strokeStyle = 'rgba(70,90,160,0.7)';
-      ctx.lineWidth = 1.5;
-      for (let i = -1; i <= 1; i++) {
-        ctx.beginPath();
-        ctx.moveTo(x + i * 6 * s, y - 20 * s);
-        ctx.lineTo(x + i * 6 * s, y - 10 * s);
-        ctx.stroke();
-      }
-      return;
-    }
-    // 机の上：弁当（教科書を立てると隠れる）
-    rr(x - 12 * s, y + 18 * s, 24 * s, 9 * s, 2 * s, '#f6f2e6');
-    rr(x - 12 * s, y + 18 * s, 10 * s, 9 * s, 2 * s, '#e0a050');
-    if (eating) {
-      // 箸を口へ
-      const k = Math.abs(Math.sin(n.chew * 10));
-      ctx.strokeStyle = '#6b3d1e';
-      ctx.lineWidth = 1.5 * s;
-      ctx.beginPath();
-      ctx.moveTo(x + 14 * s, y + 22 * s - k * 8 * s);
-      ctx.lineTo(x + 2 * s, y + 8 * s - k * 6 * s);
-      ctx.stroke();
-      circle(x + 15 * s, y + 24 * s - k * 8 * s, 4 * s, '#f1c9a5');
-    }
-    const bh = 13 * s * n.hide; // 顔は隠さない高さ
-    if (bh > 0.5) rr(x - 20 * s, y + 26 * s - bh, 40 * s, bh, 2 * s, '#3d6fb6');
-    text(n.who.name, x, y + 50 * s, 9 * s + 1, 'rgba(40,25,10,0.8)', 900);
+  /** 長押しの案内 */
+  function drawHint() {
+    const P = player;
+    rr(30, 598, W - 60, 34, 17, P.holding ? '#e8573c' : 'rgba(0,0,0,0.45)');
+    text(P.holding ? 'もぐもぐ…' : '長押しで食べる（離すと隠す）', W / 2, 615, 14, '#fff');
   }
 
   /** 「〇〇！出ていけ！」：先生の顔アップと、捕まった生徒 */
@@ -688,64 +578,6 @@
     ctx.globalAlpha = 1;
   }
 
-  /** 手前の自分の机：弁当・箸・教科書 */
-  function drawDesk() {
-    const P = player;
-    // 机
-    rr(10, 470, W - 20, 120, 10, '#c9955c');
-    rr(10, 470, W - 20, 10, 10, '#deae74');
-    // 弁当箱
-    const bx = 112,
-      by = 500,
-      bw = 136,
-      bh = 70;
-    rr(bx - 4, by - 4, bw + 8, bh + 8, 10, '#1f1f24');
-    rr(bx, by, bw, bh, 8, '#f6f2e6');
-    // 食べ進みで減っていくおかず（左）とごはん（右）
-    const left = 1 - P.eat;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(bx, by, bw, bh);
-    ctx.clip();
-    for (let i = 0; i < 4; i++) {
-      if (left * 4 > i) {
-        const ox = bx + 18 + (i % 2) * 30;
-        const oy = by + 18 + Math.floor(i / 2) * 30;
-        circle(ox, oy, 12, ['#c46a2b', '#f2d14b', '#4f9d4a', '#d9533a'][i]);
-      }
-    }
-    rr(bx + 72, by + 6 + (1 - left) * 58, 58, 58 * left, 6, '#fff');
-    if (left > 0.3) circle(bx + 101, by + 35, 7, '#d6304a'); // 梅干し
-    ctx.restore();
-    // 箸を持つ手（食べているときは口へ運ぶ）
-    if (P.holding && P.cover <= 0) {
-      const k = Math.abs(Math.sin(P.chew * 10));
-      ctx.strokeStyle = '#6b3d1e';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(268, 560 - k * 40);
-      ctx.lineTo(200, 520 - k * 60);
-      ctx.moveTo(274, 556 - k * 40);
-      ctx.lineTo(206, 512 - k * 60);
-      ctx.stroke();
-      circle(280, 566 - k * 40, 16, '#f1c9a5');
-    }
-    // 教科書：立てる（cover=1）と弁当が隠れる
-    const c = P.cover;
-    const bookH = 118 * c;
-    if (c > 0.02) {
-      rr(84, 586 - bookH, 192, bookH, 6, '#3d6fb6');
-      rr(92, 586 - bookH + 6, 176, Math.max(0, bookH - 12), 4, '#5c8dd6');
-      if (c > 0.6) {
-        text('数学Ⅰ', 180, 586 - bookH + 34, 22, '#fff');
-        text('教科書', 180, 586 - bookH + 62, 13, 'rgba(255,255,255,0.85)', 700);
-      }
-    }
-    // 長押しの案内
-    rr(30, 598, W - 60, 34, 17, P.holding ? '#e8573c' : 'rgba(0,0,0,0.35)');
-    text(P.holding ? 'もぐもぐ…' : '長押しで食べる（離すと隠す）', W / 2, 615, 14, '#fff');
-  }
-
   function drawHud() {
     rr(0, 0, W, 50, 0, 'rgba(20,30,24,0.85)');
     text(`⏱ ${time.toFixed(1)}秒`, 14, 17, 15, '#fff', 900, 'left');
@@ -798,19 +630,15 @@
   }
 
   function draw() {
-    ctx.save();
-    if (shake > 0) ctx.translate((Math.random() - 0.5) * 14 * shake, (Math.random() - 0.5) * 14 * shake);
-    drawRoom();
-    drawDoor();
-    drawTeacher();
-    for (const n of npcs) drawNpc(n);
+    render3d(lastDt);
+    ctx.clearRect(0, 0, W, H);
     if (duel) {
       ctx.fillStyle = 'rgba(120,0,0,0.12)';
       ctx.fillRect(0, 0, W, H);
     }
-    drawDesk();
+    if (mode === 'play' && !cut) drawLabels();
+    drawHint();
     drawHud();
-    ctx.restore();
     if (cut) drawCut();
     if (banner && !cut) drawBanner(lastDt);
     if (mode === 'over') drawOver();
