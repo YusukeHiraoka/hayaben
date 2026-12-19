@@ -723,7 +723,7 @@ export function createView(canvas, CFG) {
     rice.position.z = (1 - left) * 0.1;
     ume.visible = left > 0.3;
     const eating = P.holding && P.cover <= 0;
-    myHand.visible = eating && c0.mode !== 'tps';
+    myHand.visible = eating && c0.mode !== 'tps' && c0.mode !== 'orbit';
     if (eating) {
       const k = Math.abs(Math.sin(P.chew * 10));
       myHand.position.set(0.2 - k * 0.08, 0.82 + k * 0.42, 0.05 + k * 0.6);
@@ -758,7 +758,14 @@ export function createView(canvas, CFG) {
       wantLook.lerp(both ? ambFocus.clone().lerp(ambFocus2, 0.5) : ambFocus, k * 0.9);
       fov = lerp(FOV, FOV * (both ? 0.95 : 0.62), k); // 目をこらす
     }
-    if (c.mode === 'top') {
+    if (c.mode === 'orbit') {
+      // タイトル：教室の中をゆっくり回り込みながら、黒板の前の先生を見る
+      const a = Math.sin(c.t * 0.13) * 0.85;
+      want.set(Math.sin(a) * 3.5, 2.2 + Math.sin(c.t * 0.21) * 0.25, -2.6 + Math.cos(a) * 3.5);
+      wantLook.set(Math.sin(a) * 0.6, 1.35, -5.4);
+      fov = 58;
+    }
+        if (c.mode === 'top') {
       // ラスボス戦：教室を真上から見下ろす（画面の上が黒板）
       want.set(0, 9.5, -2.3);
       wantLook.set(0, 0, -2.35);

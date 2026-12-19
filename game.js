@@ -1,12 +1,18 @@
 // ミヤタカンタにバレずに早弁せよ（本体）
 // 教室・先生・クラスメイトは scene3d.js（Three.js）で3Dに描き、文字や演出はその上の 2D キャンバス（縦長 360×640 の座標）に重ねる
-import { createView } from './scene3d.js?v=20261219p';
-import { createBoss } from './boss.js?v=20261219p';
+import { createView } from './scene3d.js?v=20261220a';
+import { createBoss } from './boss.js?v=20261220a';
 (() => {
   'use strict';
   const CFG = window.HAYABEN_CONFIG;
   const URLP = new URLSearchParams(location.search);
   const D = CFG.difficulty;
+  const RK = CFG.ranking || { enabled: false };
+  // 見出し・バナー・カットイン用のWebフォント（読み込めないときはいつものフォント）
+  const BODY_FONT = '"Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif';
+  const FONT = `"Dela Gothic One", ${BODY_FONT}`;
+  // canvas の文字は自動で読み込まれないので、使う字（設定の文字ぜんぶ）を先に読み込む
+  document.fonts?.load(`20px "Dela Gothic One"`, [...new Set(JSON.stringify(CFG) + '0123456789第回位個秒ランキング発表最下位脱落危険')].join('')).catch(() => {});
   const W = 360;
   const H = 640;
 
@@ -18,7 +24,7 @@ import { createBoss } from './boss.js?v=20261219p';
     (e) => {
       const now = performance.now();
       // 短い間隔の2回目のタップ（ダブルタップのズーム）を止める。画面のパネルのボタンは touch-action で止まっているので除く
-      if (now - lastTouchEnd < 350 && !e.target.closest?.('.panel')) e.preventDefault();
+      if (now - lastTouchEnd < 350 && !e.target.closest?.('.panel, button')) e.preventDefault();
       lastTouchEnd = now;
     },
     { passive: false },
@@ -240,6 +246,9 @@ import { createBoss } from './boss.js?v=20261219p';
   let cut = null; // 「出ていけ！」の場面 { npc, t }
   let banner = null; // 画面の真ん中に出す大きな文字 { text, sub, t }
   let duel = false; // 全員いなくなった：先生と一騎打ち
+  let rank = { next: 1e9, iv: 0, n: 0 }; // ランキング発表の予定 { next: 次の発表の時刻, iv: 今の間隔, n: 発表した回数 }
+  let rankAnn = null; // 発表の演出 { t, who: 脱落する人（npc か 'me'）, reason, list }
+  let patrolStartT = 1e9; // 見回りが始まる時刻（一騎打ちになってから決まる）
   let overT = 0; // ゲームオーバーの演出の経過
   let angryLine = '';
   let shake = 0;
@@ -285,6 +294,9 @@ import { createBoss } from './boss.js?v=20261219p';
     cut = null;
     banner = null;
     duel = false;
+    rank = { next: RK.firstAt ?? 15, iv: RK.interval ?? 9, n: 0 };
+    rankAnn = null;
+    patrolStartT = RK.enabled ? 1e9 : ST.patrolAt;
     amb = amb2 = null;
     trip = null;
     lastTripEnd = -999;
@@ -319,8 +331,13 @@ import { createBoss } from './boss.js?v=20261219p';
       // 飛ばした段階のバナーは出さない
       if (time > SP.startAt + 1) stageBanners.add('surprise');
       if (time > ST.patrolAt + 1) stageBanners.add('patrol');
+      if (['patrol', 'tps', 'boss'].includes(URLP.get('stage'))) {
+        // 見回りより後から始めるときは、ランキングで全員脱落したことにする
+        for (const n of npcs) n.state = 'gone';
+        duel = true;
+        patrolStartT = ST.patrolAt;
+      }
       if (URLP.get('stage') === 'boss') startBossIntro();
-      for (const n of npcs) if (n.exitAt < time) n.state = 'gone';
       setState('writing', 0.5);
     }
     show('result', false);
@@ -353,36 +370,102 @@ import { createBoss } from './boss.js?v=20261219p';
   // 席の位置は 3D の教室（scene3d.js）が決める
   const SEATS = view.seats;
 
-  /** 退出の時刻（秒）：config の times があればそれ、なければ firstAt から約 interval 秒ごと */
-  function exitTimes(n) {
-    const S = CFG.exitSchedule;
-    const out = [];
-    let t = S.firstAt;
-    for (let i = 0; i < n; i++) {
-      out.push(S.times && S.times[i] !== undefined ? S.times[i] : t);
-      t += S.interval + rand(-S.jitter, S.jitter);
-    }
-    return out;
-  }
-
   function makeNpcs() {
     const others = CFG.students.filter((s) => s !== me);
-    const order = CFG.exitOrder.map((id) => others.find((s) => s.id === id)).filter(Boolean);
-    for (const s of others) if (!order.includes(s)) order.push(s); // 順番に書かれていない人は最後
-    const times = exitTimes(order.length);
     // 席はランダムに
     const seats = SEATS.slice().sort(() => Math.random() - 0.5);
-    return others.map((who, i) => ({
-      who,
-      seat: seats[i],
-      state: 'seated', // seated | leaving | gone
-      exitAt: times[order.indexOf(who)],
-      hide: 1, // 教科書の立ち具合
-      eating: false,
-      chew: Math.random() * 10,
-      next: rand(0.5, 2), // 次に食べる／休むを切りかえるまで
-      walk: 0,
-    }));
+    return others.map((who, i) => {
+      const pr = (RK.pace || {})[who.personality] || [0.7, 0.9];
+      return {
+        who,
+        seat: seats[i],
+        state: 'seated', // seated | leaving | gone
+        exitAt: Infinity, // 退出はランキング発表で決まる
+        ate: 0, // 食べた弁当の数（小数）
+        pace: rand(pr[0], pr[1]), // 標準ペースの何倍か
+        band: 1, // 追いつき補正（ゆっくり変わる）
+        hide: 1, // 教科書の立ち具合
+        eating: false,
+        chew: Math.random() * 10,
+        next: rand(0.5, 2), // 次に食べる／休むを切りかえるまで
+        walk: 0,
+      };
+    });
+  }
+
+  // ───────── 最下位脱落（ランキング発表） ─────────
+  /** 先生が黒板を向いていて、食べても安全なとき（クラスメイトはこの間だけ食べ進む＝標準ペース） */
+  const safeNow = () => !amb && !cut && ['writing', 'leaving', 'away', 'window'].includes(teacher.state);
+  const myTotal = () => player.count + player.eat;
+  const rampMul = () => 1 + ((RK.rampPerMin ?? 0) * time) / 60;
+  function updateRanking(dt) {
+    if (!RK.enabled || duel || stagePhase !== 'class') return;
+    const pt = myTotal();
+    const safe = safeNow();
+    for (const n of npcs) {
+      if (n.state !== 'seated') continue;
+      // 追いつき補正：プレイヤーに迫ると少し遅く、大差で負けていると少し粘る
+      const d = n.ate - pt;
+      let target = 1;
+      if (d + RK.catchupBias > 0) target = 1 - RK.catchupDown * Math.tanh((d + RK.catchupBias) / RK.catchupScale);
+      else if (-d > RK.catchupUpFrom) target = 1 + RK.catchupUp * Math.tanh((-d - RK.catchupUpFrom) / RK.catchupScale);
+      n.band += (target - n.band) * Math.min(1, dt * RK.catchupRate);
+      n.rate = n.pace * rampMul() * n.band; // 標準ペースの何倍か（?debug=1 で表示）
+      if (safe) n.ate += D.eatSpeed * n.rate * dt;
+    }
+    // 発表：先生が黒板の前にいて、びっくり登場の途中でないとき
+    if (time >= rank.next && !amb && !cut && !stageIntro && skill.cut <= 0 && ['writing', 'leaving', 'away'].includes(teacher.state)) startRankAnn();
+  }
+  /** いまの順位（多い順）。同じ数ならプレイヤーが上 */
+  function rankList() {
+    const list = npcs.filter((n) => n.state === 'seated').map((n) => ({ who: n.who, n, v: n.ate, c: Math.floor(n.ate) }));
+    list.push({ who: me, n: 'me', v: myTotal(), c: player.count });
+    return list.sort((a, b) => b.c - a.c || (a.n === 'me' ? -1 : b.n === 'me' ? 1 : b.v - a.v));
+  }
+  function startRankAnn() {
+    // 先生は黒板の前に戻ってこっちを向く
+    trip = null;
+    lastTripEnd = time;
+    teacherX = 0;
+    teacher.face = 1;
+    setState('watching', 99);
+    player.holding = false;
+    const list = rankList();
+    const last = list[list.length - 1];
+    const R = RK.reasons || ['出ていけ！'];
+    rankAnn = { t: 0, list, who: last.n, reason: R[Math.floor(Math.random() * R.length)], num: rank.n + 1 };
+    rank.n++;
+    rank.iv = Math.max(RK.minInterval ?? 4, rank.iv * (rank.n > 1 ? RK.decay ?? 0.88 : 1));
+    rank.next = time + rank.iv;
+    sfx.banner();
+  }
+  function updateRankAnn(dt) {
+    const A = rankAnn;
+    const was = A.t;
+    A.t += dt;
+    if (was < 1.1 && A.t >= 1.1) (sfx.turn(), (shake = 0.5)); // 最下位が決まる
+    if (A.t < (RK.announceTime ?? 2.4)) return;
+    rankAnn = null;
+    if (A.who === 'me') return playerOut(A.reason);
+    catchNpc(A.who, A.reason);
+  }
+  /** プレイヤーが最下位：理由を言われて教室から出ていく */
+  function playerOut(reason) {
+    gameOver('rank');
+    angryLine = reason;
+  }
+  // 脱落して出ていく自分（ドアまで歩く道）
+  const OUT_PATH = [[0, 0.7], [2.6, 0.7], [2.6, -6.2], [2.45, -6.95]];
+  function outAvatar() {
+    if (mode !== 'over' || overKind !== 'rank' || overT < 0.9 || !me) return null;
+    const k = clamp((overT - 1.7) / 3.2, 0, 1) * (OUT_PATH.length - 1);
+    const i = Math.min(OUT_PATH.length - 2, Math.floor(k));
+    const f = k - i;
+    const [x0, z0] = OUT_PATH[i];
+    const [x1, z1] = OUT_PATH[i + 1];
+    avatar.who = me;
+    Object.assign(avatar.pos, { x: lerp(x0, x1, f), z: lerp(z0, z1, f), ang: overT < 1.7 ? 0 : Math.atan2(x1 - x0, z1 - z0), walk: overT < 1.7 ? 0 : overT, eating: false });
+    return avatar;
   }
 
   /** 先生の気配に合わせて隠す（性格で隠すタイミングが違う）。捕まる時刻を過ぎた人は夢中で食べ続ける */
@@ -415,7 +498,7 @@ import { createBoss } from './boss.js?v=20261219p';
         (T.state === 'warn' && (p === '慎重' || (p === 'ふつう' && T.t > 0.15))) ||
         (amb && amb.phase !== 'feint' && (amb.phase !== 'omen' || p === '慎重' || amb.t > 0.15)) ||
         fans.some((f) => inFan(f, n.seat.x, n.seat.z + 0.42, p === '慎重' ? 1.6 : p === 'ふつう' ? 0.9 : 0.5));
-      const want = n.eating && (time >= n.exitAt || !danger);
+      const want = n.eating && !danger;
       if (want) {
         n.hide = Math.max(0, n.hide - dt / 0.1);
         n.chew += dt;
@@ -424,17 +507,25 @@ import { createBoss } from './boss.js?v=20261219p';
   }
 
   /** 先生が振り向き終わった：時刻を過ぎたクラスメイトを1人捕まえる */
-  function catchNpc(who = null) {
-    const due = who || npcs.filter((n) => n.state === 'seated' && time >= n.exitAt).sort((a, b) => a.exitAt - b.exitAt)[0];
-    if (!due || cut) return;
-    if (skillOn('yusuke')) return; // 集団授業中は全員セーフ
-    if (due.saved) {
+  function catchNpc(who = null, reason = null) {
+    if (cut) return;
+    let due = who;
+    if (!due) {
+      // 振り向いた瞬間に、大胆なクラスメイトが食べていて捕まることがたまにある
+      if (Math.random() >= (RK.turnCatchChance ?? 0.08)) return;
+      const bold = npcs.filter((n) => n.state === 'seated' && n.who.personality === '大胆');
+      due = bold[Math.floor(Math.random() * bold.length)];
+      if (!due) return;
+      due.hide = 0;
+    }
+    if (!reason && skillOn('yusuke')) return; // 集団授業中は全員セーフ
+    if (!reason && due.saved) {
       due.saved = false;
       due.exitAt = time + 15;
       fx(`${due.who.name}は個別指導でセーフ！`);
       return;
     }
-    cut = { npc: due, t: 0 };
+    cut = { npc: due, t: 0, reason };
     player.holding = false;
     sfx.caught();
     if (!zukan.has(due.who.id)) {
@@ -468,6 +559,7 @@ import { createBoss } from './boss.js?v=20261219p';
     if (left === 1) banner = { text: '最後の1人！', sub: CFG.teacher.lastOneLine, t: 0 };
     if (left === 0) {
       duel = true;
+      patrolStartT = Math.max(ST.patrolAt, time + (ST.patrolAfterDuel ?? 5));
       anger = Math.min(1, anger + 0.2);
       banner = { text: '一騎打ち！', sub: CFG.teacher.duelLine, t: 0 };
     }
@@ -708,8 +800,8 @@ import { createBoss } from './boss.js?v=20261219p';
   let fans = []; // いまの視界（扇形）。見た目（3D）と判定で同じものを使う
   let seenNow = false; // 自分の席が視界に入っている
   let nearNow = false; // 視界のふちが近い
-  const inPatrolEra = () => stagePhase === 'class' && time >= (ST.patrolAt ?? 1e9);
-  const patK = () => clamp((time - ST.patrolAt) / (PT.lateAt || 90), 0, 1);
+  const inPatrolEra = () => stagePhase === 'class' && time >= patrolStartT;
+  const patK = () => clamp((time - patrolStartT) / (PT.lateAt || 90), 0, 1);
   const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
   const lerpAng = (a, b, t) => a + angDiff(b, a) * t;
 
@@ -1058,6 +1150,7 @@ import { createBoss } from './boss.js?v=20261219p';
   let special = new Set(load('hayaben.special', [])); // 図鑑：ラスボス撃破・エンディング
   const boss = createBoss({
     CFG,
+    FONT,
     W,
     H,
     text: (...a) => text(...a),
@@ -1163,11 +1256,12 @@ import { createBoss } from './boss.js?v=20261219p';
   function checkStage() {
     if (stagePhase !== 'class') return;
     if (SP.enabled && time >= SP.startAt) stageBanner('surprise', SP.banner || '先生の様子がおかしい…', SP.bannerSub || '');
-    if (time >= ST.patrolAt) stageBanner('patrol', PT.banner || '見回りモード', PT.bannerSub || '');
+    if (time >= patrolStartT) stageBanner('patrol', PT.banner || '見回りモード', PT.bannerSub || '');
+    const tpsAt = Math.max(ST.tpsAt, patrolStartT + (ST.patrolMin ?? 25)); // 見回りを少しはやってから
     // 最終決戦：先生が黒板の前にいるとき（びっくり登場・捕まえる場面の途中は待つ）
     // まだ出ていない登場が残っていれば、TPS を少しだけ（最大 tpsHold 秒）待って全種類を見せる
-    const holdTps = SP.enabled && unseenLeft() && time < ST.tpsAt + (ST.tpsHold ?? 15);
-    if (time >= ST.tpsAt && !holdTps && !trip && !stageIntro && !amb && !cut && ['writing', 'warn', 'away', 'leaving', 'returning', 'watching', 'patrol'].includes(teacher.state)) {
+    const holdTps = SP.enabled && unseenLeft() && time < tpsAt + (ST.tpsHold ?? 15);
+    if (time >= tpsAt && !holdTps && !trip && !stageIntro && !amb && !cut && ['writing', 'warn', 'away', 'leaving', 'returning', 'watching', 'patrol'].includes(teacher.state)) {
       if (teacher.state === 'patrol' || teacher.state === 'away' || teacher.state === 'leaving') teacherX = 0;
       startTpsIntro();
     }
@@ -1326,6 +1420,7 @@ import { createBoss } from './boss.js?v=20261219p';
     if (skillOn('kano')) m *= L.kano.eatMul ?? 1.8;
     if (skillOn('komiya')) m *= L.komiya.eatMul ?? 2.2;
     if (skillOn('yusuke')) m *= 1 + (L.yusuke.eatPerPerson ?? 0.15) * npcs.filter((n) => n.state === 'seated').length;
+    if (sim) m *= sim.k; // シミュレーション：標準ペースの k 倍で食べる
     return m;
   }
   /** 星野は食べるほど体が大きくなり、視界に入りやすい（見回り・TPS の判定を広げる m） */
@@ -1436,8 +1531,8 @@ import { createBoss } from './boss.js?v=20261219p';
     ctx.fillStyle = fill;
     ctx.fill();
   }
-  function text(s, x, y, size, color, weight = 900, align = 'center') {
-    ctx.font = `${weight} ${size}px "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif`;
+  function text(s, x, y, size, color, weight = 900, align = 'center', font = BODY_FONT) {
+    ctx.font = `${weight} ${size}px ${font}`;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
     ctx.fillStyle = color;
@@ -1524,11 +1619,13 @@ import { createBoss } from './boss.js?v=20261219p';
       if (ph === 'intro' && it < boss.T_REVEAL) return { mode: 'teacher', k: clamp((it - 0.6) / 0.8, 0, 1), dist: 2.4 };
       return { mode: 'top', k: 1 };
     }
+    if (mode === 'over' && overKind === 'rank' && overT > 1.7) return { mode: 'tps', k: clamp((overT - 1.7) / 0.5, 0, 1), target: avatar.pos }; // 脱落：自分が出ていくのを後ろから
     if (mode === 'over') return { mode: 'teacher', k: 1, dist: lerp(2.2, 1.45, clamp(overT / 0.35, 0, 1)) };
     // TPS：一人称から背中越しへ引く
     if (stageIntro && stageIntro.kind === 'tps') return { mode: 'tps', k: clamp((stageIntro.t - 1.7) / 1.3, 0, 1), target: { x: 0, z: 0.7 } };
     if (stagePhase === 'tps' && tp) return { mode: 'tps', k: 1, target: tp };
     if (mode === 'secret') return { mode: 'teacher', k: clamp(secretT / 3, 0.35, 0.8), dist: 1.6 };
+    if (mode === 'title') return { mode: 'orbit', t: titleT };
     return { mode: 'play', k: 0 };
   }
 
@@ -1551,7 +1648,7 @@ import { createBoss } from './boss.js?v=20261219p';
       amb,
       amb2,
       player,
-      npcs: tpsAvatar() && stagePhase === 'tps' ? [...npcs, tpsAvatar()] : npcs,
+      npcs: outAvatar() ? [...npcs, outAvatar()] : tpsAvatar() && stagePhase === 'tps' ? [...npcs, tpsAvatar()] : npcs,
       tpsClones: tp && (stagePhase === 'tps' || vanish > 0) ? tp.clones.map((c) => ({ x: c.x, z: c.z, spawn: stagePhase === 'boss' ? vanish : c.spawn, chase: c.chase > 0 && stagePhase === 'tps', look: mode === 'over' && c === tp.focus ? Math.atan2(-c.x, 9 - c.z) : c.look })) : [],
       focusClone: tp && mode === 'over' ? tp.clones.indexOf(tp.focus) : -1,
       board: boardLines(),
@@ -1740,7 +1837,18 @@ import { createBoss } from './boss.js?v=20261219p';
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
     speedLines(W / 2, 260, 0.18 * k, t);
-    if (t > 0.2 && t < 1.0) {
+    if (t > 0.2 && t < 1.0 && cut.reason) {
+      // ランキング最下位：名前と理由の2行
+      const pop = 1 + Math.max(0, 0.45 - t) * 1.2;
+      ctx.save();
+      ctx.translate(W / 2, 486);
+      ctx.scale(pop, pop);
+      rr(-(W - 24) / 2, -46, W - 24, 92, 16, '#fff');
+      text(`${n.who.name}！`, 0, -20, 28, '#c0392b', 900, 'center', FONT);
+      ctx.font = `900 18px ${FONT}`;
+      text(cut.reason, 0, 18, Math.min(18, (18 * (W - 44)) / ctx.measureText(cut.reason).width), '#c0392b', 900, 'center', FONT);
+      ctx.restore();
+    } else if (t > 0.2 && t < 1.0) {
       const line = CFG.teacher.catchLine.replace('{name}', n.who.name);
       ctx.font = '900 26px sans-serif';
       const tw = ctx.measureText(line).width;
@@ -1780,18 +1888,75 @@ import { createBoss } from './boss.js?v=20261219p';
       ctx.save();
       ctx.translate(W / 2, 280);
       ctx.scale(pop, pop);
-      ctx.font = '900 46px sans-serif';
-      text(banner.text, 0, 0, Math.min(46, (46 * (W - 30)) / ctx.measureText(banner.text).width), '#fff');
+      ctx.font = `400 46px ${FONT}`;
+      text(banner.text, 0, 0, Math.min(46, (46 * (W - 30)) / ctx.measureText(banner.text).width), '#fff', 400, 'center', FONT);
       ctx.restore();
       text(banner.sub, W / 2, 345, 16, '#ffe08a');
     } else {
       rr(0, 250, W, 90, 0, 'rgba(160,20,30,0.85)');
-      text(banner.text, W / 2, 285, 36, '#fff');
+      ctx.font = `400 36px ${FONT}`;
+      text(banner.text, W / 2, 285, Math.min(36, (36 * (W - 30)) / ctx.measureText(banner.text).width), '#fff', 400, 'center', FONT);
       text(banner.sub, W / 2, 322, 16, '#ffe08a');
     }
     ctx.globalAlpha = 1;
   }
 
+  /** 画面の右端：全員の食べた数（自分は黄色、最下位に「危険」） */
+  function drawRanking() {
+    if (!RK.enabled || duel || stagePhase !== 'class' || !me) return;
+    const list = rankList();
+    const x = W - 98;
+    const y0 = 58;
+    const rh = DEBUG ? 15 : 13;
+    rr(x - 4, y0 - 4, 100, 22 + list.length * rh, 8, 'rgba(15,25,20,0.55)');
+    const left = Math.max(0, rank.next - time);
+    text(`発表まで ${left.toFixed(DEBUG ? 1 : 0)}秒`, x + 46, y0 + 6, 10, left < 4 ? '#ff8a7a' : '#cfe8d8', 900);
+    list.forEach((e, i) => {
+      const y = y0 + 20 + i * rh;
+      const mine = e.n === 'me';
+      const lastOne = i === list.length - 1;
+      if (mine) rr(x - 2, y - rh / 2, 96, rh, 4, lastOne ? '#e8473c' : '#f3c86b');
+      const col = mine ? '#2b2620' : lastOne ? '#ff8a7a' : '#f4f1e8';
+      text(`${i + 1}`, x + 4, y, 10, col, 900);
+      text(e.who.name.slice(0, 5), x + 12, y, 10, col, 900, 'left');
+      text(DEBUG ? e.v.toFixed(1) : `${e.c}`, x + 92, y, 10, col, 900, 'right');
+      if (lastOne) text('⚠危険', x - 8, y, 9, '#ff5a4a', 900, 'right');
+      if (DEBUG && e.n !== 'me') text(`×${e.n.rate?.toFixed(2) ?? '-'}`, x - (lastOne ? 44 : 8), y, 9, '#ff0', 700, 'right');
+    });
+  }
+  /** ランキング発表：順位をドンと出して、最下位を赤く */
+  function drawRankAnn() {
+    const A = rankAnn;
+    const t = A.t;
+    ctx.fillStyle = 'rgba(10,10,20,0.6)';
+    ctx.fillRect(0, 0, W, H);
+    const pop = 1 + Math.max(0, 0.25 - t) * 2;
+    ctx.save();
+    ctx.translate(W / 2, 112);
+    ctx.scale(pop, pop);
+    rr(-W / 2 + 14, -30, W - 28, 60, 14, '#c0392b');
+    text(`第${A.num}回 ${RK.title || 'ランキング発表'}`, 0, 0, 26, '#fff', 900, 'center', FONT);
+    ctx.restore();
+    const rh = Math.min(30, 330 / A.list.length);
+    A.list.forEach((e, i) => {
+      const y = 170 + i * rh;
+      const show = t > 0.1 + i * 0.05;
+      if (!show) return;
+      const lastOne = i === A.list.length - 1;
+      const mine = e.n === 'me';
+      const red = lastOne && t > 1.1;
+      rr(30, y, W - 60, rh - 4, 8, red ? (Math.floor(t * 8) % 2 ? '#e8473c' : '#b02a1c') : mine ? '#f3c86b' : 'rgba(255,255,255,0.88)');
+      const col = red ? '#fff' : '#2b2620';
+      text(`${i + 1}位`, 62, y + rh / 2 - 2, 14, col, 900, 'center', FONT);
+      drawFace(e.who, 100, y + rh / 2 - 2, rh / 2 - 3);
+      text(e.who.name + (mine ? '（自分）' : ''), 122, y + rh / 2 - 2, 14, col, 900, 'left');
+      text(`${e.c}個`, W - 44, y + rh / 2 - 2, 15, col, 900, 'right', FONT);
+    });
+    if (t > 1.1) {
+      const last = A.list[A.list.length - 1];
+      text(last.n === 'me' ? 'まさかの最下位…！' : `最下位は ${last.who.name}！`, W / 2, 170 + A.list.length * rh + 26, 22, '#ffe08a', 900, 'center', FONT);
+    }
+  }
   function drawHud() {
     rr(0, 0, W, 50, 0, 'rgba(20,30,24,0.85)');
     text(`⏱ ${time.toFixed(1)}秒`, 14, 17, 15, '#fff', 900, 'left');
@@ -1886,9 +2051,10 @@ import { createBoss } from './boss.js?v=20261219p';
       text(skill.t > 0 ? `${skill.t.toFixed(1)}` : ready ? 'E' : `${Math.floor(skill.gauge * 100)}%`, b.x, b.y + 10, 10, '#fff', 700);
     }
     if (skill.t > 0) {
-      rr(8, 56, 200, 22, 11, 'rgba(20,60,90,0.8)');
+      rr(8, 56, 200, S.short ? 36 : 22, 11, 'rgba(20,60,90,0.8)');
       text(`★ ${S.name}`, 16, 67, 12, '#fff', 900, 'left');
       rr(150, 63, 52 * (skill.t / S.duration), 8, 4, '#7fe0ff');
+      if (S.short) text(S.short, 16, 82, 10, '#bfe9ff', 700, 'left'); // ひとこと説明
     }
   }
   /** スキルのカットイン：顔写真のアップ＋技名 */
@@ -1922,16 +2088,38 @@ import { createBoss } from './boss.js?v=20261219p';
       ctx.stroke();
     }
     drawFace(me, 95, 295, 78 + Math.sin(t * 30) * 2);
-    text(me.name, 250, 245, 18, '#ffe08a');
-    ctx.font = '900 26px sans-serif';
+    text(me.name, 250, 240, 18, '#ffe08a', 900, 'center', FONT);
+    ctx.font = `400 26px ${FONT}`;
     const tw = ctx.measureText(S.name).width;
-    text(S.name, 250, 290, Math.min(26, (26 * 190) / tw), '#fff');
-    text('発動！', 250, 330, 22, '#ffe08a');
+    text(S.name, 250, 278, Math.min(26, (26 * 190) / tw), '#fff', 400, 'center', FONT);
+    text('発動！', 250, 312, 22, '#ffe08a', 400, 'center', FONT);
     ctx.restore();
+    // ひとこと説明（肩書き ― 何が起きるか）
+    if (S.short) {
+      const line = S.title ? `${S.title} ― ${S.short}` : S.short;
+      ctx.font = `900 15px ${BODY_FONT}`;
+      const lw = Math.min(W - 16, ctx.measureText(line).width + 24);
+      ctx.globalAlpha = k;
+      rr(W / 2 - lw / 2, 432, lw, 34, 10, 'rgba(255,255,255,0.95)');
+      text(line, W / 2, 449, Math.min(15, (15 * (lw - 20)) / ctx.measureText(line).width), '#c0392b');
+      ctx.globalAlpha = 1;
+    }
   }
 
   /** ゲームオーバー：カメラが先生のブチギレ顔へズームイン（3D）。赤いフラッシュ・怒りマーク・怒鳴りセリフを重ねる */
   function drawOver() {
+    if (overKind === 'rank' && overT > 1.7) {
+      // 出ていく自分の後ろ姿に、理由とひとこと
+      rr(14, 70, W - 28, 74, 16, 'rgba(255,255,255,0.94)');
+      text(`${me.name}、脱落…`, W / 2, 94, 22, '#c0392b', 900, 'center', FONT);
+      ctx.font = `900 15px ${BODY_FONT}`;
+      text(angryLine, W / 2, 124, Math.min(15, (15 * (W - 50)) / ctx.measureText(angryLine).width), '#5c3a00');
+      if (overT > 2.6) {
+        rr(W / 2 - 130, 520, 260, 44, 14, 'rgba(255,255,255,0.9)');
+        text(me.exitLine, W / 2, 542, 16, '#2b2620', 700);
+      }
+      return;
+    }
     const k = clamp(overT / 0.35, 0, 1);
     ctx.fillStyle = `rgba(200,20,20,${0.45 * Math.max(0, 1 - overT * 1.5)})`;
     ctx.fillRect(0, 0, W, H);
@@ -1976,10 +2164,12 @@ import { createBoss } from './boss.js?v=20261219p';
     } else if (mode === 'play' && stagePhase === 'tps') {
       drawTpsUi();
       drawHud();
-    } else if ((mode === 'play' && !cut) || mode === 'title') {
+    } else if (mode === 'play' && !cut) {
       drawHint();
       drawHud();
+      if (mode === 'play' && !rankAnn) drawRanking();
     }
+    if (rankAnn) drawRankAnn();
     if (DEBUG) {
       fps = lerp(fps, 1 / Math.max(lastDt, 0.001), 0.05);
       text(`${fps.toFixed(0)}fps  描画${view.calls()}回`, W - 8, 62, 11, '#ff0', 700, 'right');
@@ -2023,6 +2213,7 @@ import { createBoss } from './boss.js?v=20261219p';
       best = { time: Math.max(best.time, time), count: Math.max(best.count, player.count) };
       save('hayaben.best', best);
     }
+    $('resTitle').textContent = overKind === 'rank' ? `第${rank.n}回のランキング発表で脱落…` : 'ゲームオーバー';
     $('resBody').innerHTML = `${newBest ? '<div class="newbest">ハイスコア更新！</div>' : ''}
       <div style="font-size:30px;font-weight:900;margin:2px 0">${time.toFixed(1)}秒</div>
       <div>完食した弁当：<b>${player.count}個</b></div>
@@ -2203,35 +2394,147 @@ import { createBoss } from './boss.js?v=20261219p';
     show('title', true);
   };
   $('secretBtn').onclick = playSecret;
-  // プレイヤーを選ぶ（前回選んだ人を覚えておく）
-  const pick = $('pick');
+  // ───────── タイトル・キャラ選択（カルーセル） ─────────
+  // 前回選んだ人を覚えておき、次は最初からその人を真ん中に
   me = CFG.students.find((s) => s.id === localStorage.getItem('hayaben.me')) || null;
+  let selIdx = Math.max(0, CFG.students.indexOf(me));
+  let dragX = null; // スワイプ中の指の位置
+  let dragOff = 0; // スワイプ中のずれ（カード何枚ぶんか）
+  const CARD_W = 118;
+  const cards = [];
   function buildPick() {
-    pick.innerHTML = '';
-    for (const s of CFG.students) {
-      const b = document.createElement('button');
-      b.className = 'face' + (s === me ? ' on' : '');
-      const c = document.createElement('canvas');
-      c.width = c.height = 112;
-      const g = c.getContext('2d');
-      faceCanvas(g, s);
-      b.appendChild(c);
-      b.insertAdjacentHTML('beforeend', `<span>${s.name}</span>`);
-      b.onclick = () => {
-        me = s;
-        localStorage.setItem('hayaben.me', s.id);
-        buildPick();
-      };
-      pick.appendChild(b);
-    }
-    const S = me && SK.enabled && SK.list[me.id];
-    $('skillInfo').innerHTML = S ? `<b>得意スキル「${S.name}」</b><br>${S.desc}` : '';
-    $('startBtn').disabled = !me;
-    $('startBtn').textContent = me ? `${me.name}でスタート` : '自分を選んでね';
+    const track = $('track');
+    track.innerHTML = '';
+    cards.length = 0;
+    CFG.students.forEach((s, i) => {
+      const c = document.createElement('div');
+      c.className = 'card';
+      const cv2 = document.createElement('canvas');
+      cv2.width = cv2.height = 112;
+      faceCanvas(cv2.getContext('2d'), s);
+      c.appendChild(cv2);
+      c.insertAdjacentHTML('beforeend', `<span class="dela">${s.name}</span>`);
+      c.onclick = () => dragOff === 0 && i !== selIdx && setSel(i);
+      track.appendChild(c);
+      cards.push(c);
+    });
+    layoutCards();
+    showCardInfo();
+    $('toSelect').disabled = false;
+    $('toSelect').textContent = 'スタート';
   }
+  /** 真ん中のカードは大きく手前、左右は小さく奥へ */
+  function layoutCards() {
+    const n = cards.length;
+    cards.forEach((c, i) => {
+      let off = i - selIdx - dragOff;
+      if (off > n / 2) off -= n; // ぐるっと一周つながる
+      if (off < -n / 2) off += n;
+      const a = Math.abs(off);
+      c.style.transform = `translateX(${off * CARD_W * (a < 1 ? 1 : 0.78) + Math.sign(off) * (a < 1 ? 0 : CARD_W * 0.22)}px) translateZ(${-a * 140}px) rotateY(${-clamp(off, -2, 2) * 28}deg) scale(${a < 0.5 ? 1.12 : 1})`;
+      c.style.opacity = a > 2.6 ? 0 : 1 - a * 0.18;
+      c.style.zIndex = String(100 - Math.round(a * 10));
+      c.style.transition = dragX === null ? '' : 'none';
+      c.classList.toggle('on', i === selIdx && dragX === null);
+    });
+  }
+  function setSel(i) {
+    const n = CFG.students.length;
+    selIdx = (i + n) % n;
+    sfx.swish();
+    layoutCards();
+    showCardInfo();
+  }
+  const stars = (v) => '★'.repeat(v) + `<i>${'★'.repeat(3 - v)}</i>`;
+  function showCardInfo() {
+    const s = CFG.students[selIdx];
+    const S = SK.list[s.id] || {};
+    $('ciName').innerHTML = `<span class="ext">${s.name}</span>`;
+    $('ciTitle').textContent = S.title ? `「${S.title}」` : `（${s.personality}）`;
+    $('ciSkill').textContent = S.name ? `スキル：${S.name}` : '';
+    $('ciShort').textContent = S.short || '';
+    const st = S.stats || [2, 2, 2];
+    $('ciStats').innerHTML = `<span>食べる速さ</span><span class="stars">${stars(st[0])}</span><span>隠れ上手</span><span class="stars">${stars(st[1])}</span><span>スキルの強さ</span><span class="stars">${stars(st[2])}</span>`;
+    $('ciDesc').textContent = S.desc || '';
+    $('ciDesc').hidden = true;
+    $('ciMore').textContent = 'くわしく ▼';
+  }
+  $('ciMore').onclick = () => {
+    const d = $('ciDesc');
+    d.hidden = !d.hidden;
+    $('ciMore').textContent = d.hidden ? 'くわしく ▼' : 'とじる ▲';
+  };
+  $('prevBtn').onclick = (e) => (e.stopPropagation(), setSel(selIdx - 1));
+  $('nextBtn').onclick = (e) => (e.stopPropagation(), setSel(selIdx + 1));
+  // スワイプ（PCはドラッグ）で切りかえ
+  const car = $('carousel');
+  car.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('.arrow')) return;
+    dragX = e.clientX;
+    dragOff = 0;
+    car.setPointerCapture(e.pointerId);
+  });
+  car.addEventListener('pointermove', (e) => {
+    if (dragX === null) return;
+    dragOff = -(e.clientX - dragX) / CARD_W;
+    layoutCards();
+  });
+  const dragEnd = () => {
+    if (dragX === null) return;
+    const moved = Math.round(dragOff + Math.sign(dragOff) * 0.2); // 少しのスワイプでも1枚動く
+    const was = dragOff;
+    dragX = null;
+    dragOff = 0;
+    if (Math.abs(was) > 0.12) setSel(selIdx + moved);
+    else layoutCards();
+    if (Math.abs(was) > 0.05) {
+      dragOff = 1e-9; // スワイプの直後のクリックで別のカードを選ばない
+      setTimeout(() => (dragOff = 0), 0);
+    }
+  };
+  car.addEventListener('pointerup', dragEnd);
+  car.addEventListener('pointercancel', dragEnd);
+  addEventListener('keydown', (e) => {
+    if ($('select').hidden) return;
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') setSel(selIdx - 1);
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') setSel(selIdx + 1);
+    if (e.code === 'Enter' || e.code === 'Space') $('startBtn').click();
+  });
   pickReady = true;
   buildPick();
-  $('startBtn').onclick = () => me && startGame();
+  let starting = false;
+  $('toSelect').onclick = () => {
+    show('title', false);
+    show('select', true);
+    layoutCards();
+    sfx.banner();
+  };
+  $('selBack').onclick = () => {
+    show('select', false);
+    show('title', true);
+  };
+  $('howBtn').onclick = () => (show('title', false), show('howto', true));
+  $('howBack').onclick = () => (show('howto', false), show('title', true));
+  // 決定：キャラのひとことと効果音のあとに始める
+  $('startBtn').onclick = () => {
+    if (starting) return;
+    starting = true;
+    me = CFG.students[selIdx];
+    localStorage.setItem('hayaben.me', me.id);
+    const S = SK.list[me.id] || {};
+    const el = document.createElement('div');
+    el.id = 'startLine';
+    el.className = 'dela';
+    el.textContent = `${me.name}「${S.startLine || 'いくぞ！'}」`;
+    $('select').appendChild(el);
+    sfx.skill();
+    setTimeout(() => {
+      el.remove();
+      starting = false;
+      show('select', false);
+      startGame();
+    }, 950);
+  };
   $('retryBtn').onclick = startGame;
   $('toTitleBtn').onclick = () => {
     mode = 'title';
@@ -2249,6 +2552,26 @@ import { createBoss } from './boss.js?v=20261219p';
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     lastDt = dt;
+    if (sim) for (let i = 0; i < SIM_STEPS && sim; i++) (step(1 / 60), simCheck());
+    else step(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+  let titleT = 0;
+  function step(dt) {
+    if (mode === 'title') {
+      // タイトルの背景：先生は板書しながら、ときどきチラッと振り向く
+      titleT += dt;
+      const T = teacher;
+      T.state = 'writing';
+      T.chalk += dt;
+      T.chars += dt * 4;
+      if (T.chars > 14) ((T.chars = 0), (T.line = (T.line + 1) % 50));
+      const ph = titleT % 7;
+      T.face = ph > 5.2 && ph < 6.4 ? Math.sin(((ph - 5.2) / 1.2) * Math.PI) * 0.85 : 0;
+      T.twitch = ph > 4.9 && ph < 5.3 ? 1 : Math.max(0, T.twitch - dt * 4);
+      return;
+    }
     if (mode === 'replay') {
       cut.t += dt;
       if (cut.t > 2.9) showZukan();
@@ -2264,7 +2587,8 @@ import { createBoss } from './boss.js?v=20261219p';
       player.holding = false;
       skill.cut -= dt;
       if (skill.cut <= 0) startSkillEffect();
-    } else if (mode === 'play' && cut) updateCut(dt);
+    } else if (mode === 'play' && rankAnn) updateRankAnn(dt);
+    else if (mode === 'play' && cut) updateCut(dt);
     else if (mode === 'play') {
       shake = Math.max(0, shake - dt * 1.5);
       if (sayLine) sayLine.t -= dt;
@@ -2282,11 +2606,12 @@ import { createBoss } from './boss.js?v=20261219p';
         if (replaying && boss.phase() === 'fight') showZukan(); // 図鑑から見直し：登場が終わったら戻る
       } else if (stagePhase === 'class') {
         time += dt;
-        player.holding = holdInput();
+        player.holding = sim ? simHold() : holdInput();
         tickSkill(dt);
         updatePlayer(dt);
         if (skill.freeze <= 0) updateTeacher(dt * slowMul()); // ゆうたさん：先生の動きが全部スロー。星野：流れ星で止まる
         updateNpcs(dt);
+        updateRanking(dt);
         updateTaunt(dt);
         checkStage();
       }
@@ -2297,10 +2622,45 @@ import { createBoss } from './boss.js?v=20261219p';
       shake = Math.max(0, shake - dt * 1.2);
       if (replaying) {
         if (overT > 2.6) showZukan();
-      } else if (overT > 1.8 && !resultShown) showResult();
+      } else if (overT > (overKind === 'rank' ? 5.2 : 1.8) && !resultShown) showResult();
     }
-    draw();
-    requestAnimationFrame(frame);
+  }
+  // ───────── 調整用シミュレーション（?sim=1） ─────────
+  // プレイヤーを自動で動かす：安全なときだけ食べ、予兆ですぐ隠す（＝標準ペース）。食べる速さを k 倍にして、何回目の発表で脱落するかを数える
+  // ?sim=1&runs=20 で各 k を20回。結果は画面とコンソール（window.simResult）に出る
+  const SIM_STEPS = +(URLP.get('speed') || 40); // 1フレームで進める回数（早送り。&speed=1 で等速）
+  let sim = null;
+  function simHold() {
+    return sim.k > 0 && safeNow();
+  }
+  function simNext() {
+    const S = sim;
+    if (S.i >= S.runs) {
+      S.ki++;
+      S.i = 0;
+      if (S.ki >= S.ks.length) {
+        window.simResult = S.res;
+        console.log('SIM', JSON.stringify(S.res));
+        sim = null;
+        return;
+      }
+    }
+    S.k = S.ks[S.ki];
+    S.i++;
+    me = CFG.students[Math.floor(Math.random() * CFG.students.length)];
+    startGame();
+  }
+  function simCheck() {
+    const k = String(sim.k);
+    const rec = (v) => ((sim.res[k] = sim.res[k] || []).push(v), simNext());
+    if (mode === 'over') return rec(overKind === 'rank' ? rank.n : `捕${overKind || '振'}${rank.n}`);
+    if (duel) return rec('残');
+    if (time > 300) return rec('時間');
+  }
+  if (URLP.has('sim')) {
+    sim = { ks: (URLP.get('ks') || '0,0.7,0.9,1.1').split(',').map(Number), runs: +(URLP.get('runs') || 20), ki: 0, i: 0, k: 0, res: {} };
+    VC.enabled = false;
+    setTimeout(simNext, 300);
   }
   requestAnimationFrame(frame);
 })();

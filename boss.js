@@ -549,7 +549,7 @@ export function createBoss(api) {
         if (t > T_REVEAL + 1.0) {
           rr(0, 512, W, 62, 0, 'rgba(140,0,20,0.9)');
           text('ラスボス', W / 2, 528, 13, '#ffe08a');
-          text(BC.name, W / 2, 553, 28, '#fff');
+          text(BC.name, W / 2, 553, 28, '#fff', 400, 'center', api.FONT);
         }
       }
       if (t > T_ALLY && S.allies.length) {
@@ -668,7 +668,7 @@ export function createBoss(api) {
     if (S.bomb > 0) {
       g.fillStyle = `rgba(255,240,200,${0.4 * Math.min(1, S.bomb)})`;
       g.fillRect(0, 0, W, H);
-      text('一斉射撃！', W / 2, 330, 40, '#c0392b');
+      text('一斉射撃！', W / 2, 330, 40, '#c0392b', 400, 'center', api.FONT);
     }
     drawBossHud(g);
     // 技名と決めゼリフ
@@ -679,7 +679,7 @@ export function createBoss(api) {
       rr(0, 260, W, 84, 0, 'rgba(120,0,30,0.85)');
       text(`第${S.pi + 1}の技`, W / 2, 278, 12, '#ffe08a');
       g.font = '900 24px sans-serif';
-      text(P.name, W / 2, 302, Math.min(24, (24 * (W - 30)) / g.measureText(P.name).width), '#fff');
+      text(P.name, W / 2, 302, Math.min(24, (24 * (W - 30)) / g.measureText(P.name).width), '#fff', 400, 'center', api.FONT);
       text(`「${P.line}」`, W / 2, 328, 14, '#ffe08a');
       g.globalAlpha = 1;
     }
@@ -703,7 +703,7 @@ export function createBoss(api) {
         text(BC.winLine, W / 2, 432, Math.min(15, (15 * (W - 50)) / g.measureText(BC.winLine).width), '#2b5a3d');
         g.globalAlpha = 1;
       }
-      text('撃破！', W / 2, 200, 46, '#ffe08a');
+      text('撃破！', W / 2, 200, 46, '#ffe08a', 400, 'center', api.FONT);
     }
   }
   function drawAllies(g) {
