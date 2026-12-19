@@ -51,7 +51,7 @@ window.HAYABEN_CONFIG = {
   exitOrder: ['satake', 'fujita', 'endo', 'miyazato', 'okada', 'komiya', 'yuta', 'hoshino', 'kano', 'hirashima', 'yusuke'],
   // 退出の時刻（秒）。1人目は firstAt 秒、以降は約 interval 秒ごと（± jitter 秒ずれる）
   // 人ごとに決めたいときは times に秒を並べる（例：[30, 48, 70, ...]）。times が優先
-  exitSchedule: { firstAt: 30, interval: 20, jitter: 3, times: [] },
+  exitSchedule: { firstAt: 15, interval: 9, jitter: 2, times: [] },
 
   // 黒板に書かれていく文字
   boardLines: ['第3章　二次関数', 'y = ax² + bx + c', '頂点 (p, q)', 'y = a(x − p)² + q', '軸は x = p', '※テストに出る'],
@@ -92,13 +92,13 @@ window.HAYABEN_CONFIG = {
   // startAt 秒をすぎると、板書のあとに先生が職員室へ出ていき、どこかから突然戻ってくる
   surprise: {
     enabled: true, // false で出なくなる
-    startAt: 25, // 最初の退出はこの秒をすぎた最初の板書のあと（だいたい 25〜35 秒）
+    startAt: 15, // 最初の退出はこの秒をすぎた最初の板書のあと（だいたい 25〜35 秒）
     leaveLine: 'ちょっと職員室行ってくる',
     banner: '先生の様子がおかしい…',
     bannerSub: 'どこから戻ってくるか分からない！',
     chanceStart: 0.45, // 板書のあとに出ていく確率（出始め）
     chanceLate: 0.95, // 〃（lateAt 秒のころ。0.95 ならほぼ毎回）
-    lateAt: 60,
+    lateAt: 40,
     minGap: 4, // 前に戻ってきてから、次に出ていくまでの最短の秒数
     awayMin: 1.5, // 出ていっている（安心できる）時間
     awayMax: 3.5,
@@ -136,9 +136,9 @@ window.HAYABEN_CONFIG = {
   // ゲーム全体の段階（秒）。びっくり登場の始まりは surprise.startAt
   // URL に ?stage=surprise / patrol / tps / boss をつけると、その段階から始められる（ボス戦は ?allies=5 で仲間の人数も）
   stages: {
-    patrolAt: 120, // 見回りモードが始まる
-    tpsAt: 210, // 最終決戦（TPS視点）が始まる
-    tpsDuration: 60, // TPSでこの秒数を生き残るとラスボス戦
+    patrolAt: 60, // 見回りモードが始まる
+    tpsAt: 105, // 最終決戦（TPS視点）が始まる
+    tpsDuration: 35, // TPSでこの秒数を生き残るとラスボス戦
   },
 
   // キャラごとの得意スキル。食べるとゲージがたまり、満タンで「スキル」ボタン（PCは E キー）
@@ -177,7 +177,7 @@ window.HAYABEN_CONFIG = {
     lateFanAngle: 80,
     fanLength: 3.2, // 視界の長さ（m）→ lateFanLength
     lateFanLength: 5.0,
-    lateAt: 90, // 見回りが始まってからこの秒で一番きびしくなる
+    lateAt: 40, // 見回りが始まってからこの秒で一番きびしくなる
     sweep: 35, // 首振りの幅（度）
     sweepSpeed: 1.6, // 首振りの速さ
     quickTurnChance: 0.25, // 1秒あたりの、急にクルッと振り向く確率
@@ -263,7 +263,7 @@ window.HAYABEN_CONFIG = {
     watchMax: 2.0,
     feintStart: 0.1, // フェイント（予兆だけで振り向かない）の確率（最初）
     feintLate: 0.45, // フェイントの確率（終盤）
-    lateAt: 180, // この秒数で「終盤」の難しさになる
+    lateAt: 100, // この秒数で「終盤」の難しさになる
     angerPerCatch: 0.12, // 生徒が1人捕まるごとに上がる怒り（0〜1）
     eatSpeed: 0.28, // 弁当を食べる速さ（1秒あたり。0.28 なら約3.6秒で1個）
     hideTime: 0.15, // 教科書を立てて隠すのにかかる時間
