@@ -22,12 +22,12 @@ FACES = {
     'hirashima': ('hirasima.jpg', 0.56, 0.30, 0.95),
     'yuta': ('yuuta.jpg', 0.27, 0.445, 0.40),
     'miyazato': ('miyazato5.jpg', 0.45, 0.37, 0.88),
-    'kano': ('kano.jpg', 0.50, 0.60, 1.30),  # 元写真は assets/faces/src/kano.jpg（顔が大きく写っているので引きめに）
+    'kano': ('kano.jpg', 0.455, 0.27, 0.66),  # 元写真は assets/faces/src/kano.jpg（白い食事用エプロンをつけた写真）
 }
 
 session = new_session('isnet-general-use')
 # 白いマスクやパーカーで背景と区別しにくい写真は、人物用のモデルで
-HUMAN = {'yusuke'}
+HUMAN = {'yusuke', 'kano'}
 human = new_session('u2net_human_seg')
 only = sys.argv[3:]
 for name, (file, cx, cy, side) in FACES.items():
@@ -47,12 +47,23 @@ for name, (file, cx, cy, side) in FACES.items():
     a = np.asarray(Image.fromarray((a * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.5)), dtype=np.float32) / 255
     # 肩から下はなめらかに消す（下 18% でフェード）と、正方形のふちに触れないようにする
     yy, xx = np.mgrid[0:SIZE, 0:SIZE] / SIZE
-    fs = {'miyata': 0.80, 'kano': 0.74}.get(name, 0.86)  # 先生は裸の肩、加納は写真の下の端が入るので早めに消す
+    fs = {'miyata': 0.80, 'kano': 0.80}.get(name, 0.86)  # 先生は裸の肩、加納は写真の下の端が入るので早めに消す
     fade = np.clip((fs + 0.13 - yy) / 0.13, 0, 1)
     edge = np.clip(np.minimum.reduce([xx, 1 - xx, yy + 0.5]) / 0.04, 0, 1)
     a = a * fade * fade * edge
     if name == 'kano':
-        a = a * np.clip((xx - 0.12) / 0.06, 0, 1) * np.clip((0.88 - xx) / 0.06, 0, 1)  # 写真の左右の端をぼかす
+        # 右下のスマホを持った手と、後ろの壁の絵の残りを消す
+        a = a * (1 - np.clip((xx - 0.73) / 0.04, 0, 1) * np.clip((yy - 0.6) / 0.05, 0, 1))
+        import cv2
+        # あごの右側に残る壁の絵：あごの線に沿ってななめに切る
+        lim = np.where(yy < 0.62, 2.0, 0.72 - (yy - 0.62) * 0.55)
+        a = a * np.clip((lim - xx) / 0.02, 0, 1)
+        # 指先とスマホの上の端（右側の小さな島）を消す
+        isl = (a > 0.3).astype(np.uint8)
+        n, lab, st, _ = cv2.connectedComponentsWithStats(isl, 8)
+        if n > 2:
+            big = 1 + np.argmax(st[1:, cv2.CC_STAT_AREA])
+            a = a * cv2.dilate((lab == big).astype(np.uint8), np.ones((5, 5), np.uint8))
     if name == 'yusuke':
         a = a * np.clip((xx - 0.1) / 0.12, 0, 1)  # 左に残る店の棚を消す
     out = Image.merge('RGBA', (*crop.split(), Image.fromarray((a * 255).astype(np.uint8))))

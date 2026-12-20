@@ -37,7 +37,7 @@ window.HAYABEN_CONFIG = {
     { id: 'yusuke', name: 'ゆうすけ', image: './assets/faces/yusuke.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '大胆', exitLine: 'まだ半分残ってるのに…' },
     { id: 'endo', name: 'えんどう', image: './assets/faces/endo.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: 'ふつう', exitLine: 'すみませんでした…' },
     { id: 'satake', name: '佐竹', image: './assets/faces/satake.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '大胆', exitLine: 'からあげだけは…！' },
-    { id: 'kano', name: '加納', image: './assets/faces/kano.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '慎重', exitLine: 'なんで僕が…' },
+    { id: 'kano', name: '加納', image: './assets/faces/kano2.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '慎重', exitLine: 'なんで僕が…' },
     { id: 'komiya', name: '古宮', image: './assets/faces/komiya.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: 'ふつう', exitLine: 'はい…行ってきます…' },
     { id: 'hoshino', name: '星野', image: './assets/faces/hoshino.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '慎重', exitLine: 'バレてないと思ったのに' },
     { id: 'fujita', name: '藤田', image: './assets/faces/fujita.webp', cutout: true, offsetX: 0, offsetY: 0, scale: 1, personality: '大胆', exitLine: 'ごちそうさまでした！' },
